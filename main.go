@@ -33,22 +33,68 @@ type ServiceRecord struct {
 	ServiceDate time.Time      `json:"serviceDate,omitempty"`
 	EndDate     *time.Time     `json:"endDate,omitempty"`
 	Details     string         `gorm:"type:text" json:"details"`
+	WorkLog     string         `gorm:"type:text" json:"workLog"`
+	Latitude    *float64       `json:"latitude"`
+	Longitude   *float64       `json:"longitude"`
+	IsCompleted bool           `gorm:"not null;default:false" json:"isCompleted"`
 	CreatedAt   time.Time      `json:"createdAt"`
+	CompletedAt *time.Time     `json:"completedAt,omitempty"`
 	UpdatedAt   time.Time      `json:"updatedAt"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
+type Attachment struct {
+	ID              uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	ServiceRecordID uint           `gorm:"not null;index" json:"serviceRecordId"`
+	FileName        string         `gorm:"size:255;not null" json:"fileName"`
+	FilePath        string         `gorm:"size:500;not null" json:"filePath"`
+	FileSize        int64          `json:"fileSize"`
+	FileType        string         `gorm:"size:50" json:"fileType"`
+	CreatedAt       time.Time      `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt       time.Time      `gorm:"autoUpdateTime" json:"updatedAt"`
+	DeletedAt       gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
 type WorkOrder struct {
-	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Title         string    `gorm:"size:255;not null" json:"title"`
-	Asset         string    `gorm:"size:255;not null" json:"asset"`
-	Priority      string    `gorm:"size:20;not null;default:'Medium'" json:"priority"`
-	Assignee      string    `gorm:"size:255;not null;default:'Unassigned'" json:"assignee"`
-	Status        string    `gorm:"size:30;not null;default:'Open';index" json:"status"`
-	ScheduledDate string    `gorm:"type:date;not null;index" json:"scheduledDate"`
-	Time          string    `gorm:"size:5;not null" json:"time"`
-	CreatedAt     time.Time `gorm:"autoCreateTime" json:"createdAt"`
-	UpdatedAt     time.Time `gorm:"autoUpdateTime" json:"updatedAt"`
+	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	Title         string     `gorm:"size:255;not null" json:"title"`
+	AssetID       *uint64    `gorm:"index" json:"assetId"`
+	LegacyAsset   *string    `gorm:"column:asset;size:255" json:"-"`
+	Priority      string     `gorm:"size:20;not null;default:'Medium'" json:"priority"`
+	Assignee      string     `gorm:"size:255;not null;default:'Unassigned'" json:"assignee"`
+	Status        string     `gorm:"size:30;not null;default:'Open';index" json:"status"`
+	ScheduledDate string     `gorm:"type:date;not null;index" json:"scheduledDate"`
+	Time          string     `gorm:"size:5;not null" json:"time"`
+	Details       string     `gorm:"type:text" json:"details"`
+	WorkLog       string     `gorm:"type:text" json:"workLog"`
+	CompletedAt   *time.Time `json:"completedAt,omitempty"`
+	CreatedAt     time.Time  `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt     time.Time  `gorm:"autoUpdateTime" json:"updatedAt"`
+}
+
+type DataMigration struct {
+	Name string `gorm:"primaryKey;size:100"`
+}
+
+type User struct {
+	ID           uint    `gorm:"primaryKey;autoIncrement" json:"id"`
+	Username     string  `gorm:"size:100;not null;uniqueIndex" json:"username"`
+	FullName     string  `gorm:"size:200;not null" json:"fullName"`
+	Role         string  `gorm:"size:20;not null" json:"role"`
+	IsActive     bool    `gorm:"not null" json:"isActive"`
+	PasswordHash *string `gorm:"size:255" json:"-"`
+}
+
+type WorkOrderAttachment struct {
+	ID          uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	WorkOrderID uint           `gorm:"not null;index" json:"workOrderId"`
+	FileName    string         `gorm:"size:255;not null" json:"fileName"`
+	FilePath    string         `gorm:"size:500;not null" json:"filePath"`
+	FileSize    int64          `json:"fileSize"`
+	FileType    string         `gorm:"size:50" json:"fileType"`
+	CreatedAt   time.Time      `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt   time.Time      `gorm:"autoUpdateTime" json:"updatedAt"`
+	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 type Building struct {
@@ -66,10 +112,12 @@ type Asset struct {
 	CategoryID    *uint    `gorm:"NULL" json:"category_id"`
 	Category      Category `gorm:"foreignKey:CategoryID;" json:"category"`
 
-	Location string `gorm:"size:255;column:location" json:"location"`
-	Floor    string `gorm:"size:20;column:floor" json:"floor"`
-	AssetNo  string `gorm:"size:100;column:asset_no" json:"asset_no"`
-	AssetTag string `gorm:"size:100;column:asset_tag" json:"asset_tag"`
+	Location  string   `gorm:"size:255;column:location" json:"location"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Floor     string   `gorm:"size:20;column:floor" json:"floor"`
+	AssetNo   string   `gorm:"size:100;column:asset_no" json:"asset_no"`
+	AssetTag  string   `gorm:"size:100;column:asset_tag" json:"asset_tag"`
 
 	Buildings   []Building `gorm:"many2many:asset_buildings;" json:"buildings"`
 	BuildingIDs []uint     `gorm:"-" json:"building_ids,omitempty"`
@@ -200,7 +248,12 @@ func main() {
 	} else {
 		if err = db.AutoMigrate(
 			&ServiceRecord{},
+			&Attachment{},
 			&WorkOrder{},
+			&WorkOrderAttachment{},
+			&DataMigration{},
+			&User{},
+			&AuthSession{},
 			&Category{},
 			&Brand{},
 			&Building{},
@@ -212,6 +265,9 @@ func main() {
 			&SpecPump{},
 			&SpecPaddleWheel{},
 		); err != nil {
+			log.Panic(err)
+		}
+		if err = migrateWorkOrderAssets(db); err != nil {
 			log.Panic(err)
 		}
 	}
@@ -241,6 +297,7 @@ func main() {
 	serviceRecordGroup := router.Group("/" + version + "/serviceRecord")
 	{
 		serviceRecordGroup.GET("/", serviceRecordHandler.GetServiceRecords)
+		serviceRecordGroup.GET("/asset/:assetId", serviceRecordHandler.GetServiceRecordsByAssetID)
 		serviceRecordGroup.POST("/repeat", serviceRecordHandler.CreateRepeatedServiceRecords)
 		serviceRecordGroup.GET("/:id", serviceRecordHandler.GetServiceRecord)
 		serviceRecordGroup.POST("/", serviceRecordHandler.CreateServiceRecord)
@@ -248,12 +305,51 @@ func main() {
 		//		serviceRecordGroup.DELETE("/:id", serviceRecordHandler.DeleteServiceRecord)
 	}
 
+	attachmentHandler := &AttachmentHandler{DB: db}
+	attachmentGroup := router.Group("/" + version + "/attachment")
+	{
+		attachmentGroup.GET("/download/:id", attachmentHandler.DownloadAttachment)
+		attachmentGroup.POST("/:serviceRecordId/multiple", attachmentHandler.UploadAttachments)
+		attachmentGroup.POST("/:serviceRecordId", attachmentHandler.UploadAttachment)
+		attachmentGroup.GET("/:serviceRecordId", attachmentHandler.GetAttachments)
+		attachmentGroup.DELETE("/:id", attachmentHandler.DeleteAttachment)
+	}
+
+	authHandler := &AuthHandler{DB: db}
+	authGroup := router.Group("/" + version + "/auth")
+	{
+		authGroup.POST("/login", loginRateLimit(), authHandler.Login)
+		authGroup.GET("/me", authHandler.CurrentUser)
+		authGroup.DELETE("/session", authHandler.Logout)
+	}
+
 	workOrderHandler := &WorkOrderHandler{DB: db}
 	workOrderGroup := router.Group("/" + version + "/workOrder")
 	{
 		workOrderGroup.GET("/", workOrderHandler.GetWorkOrders)
+		workOrderGroup.GET("/:id", workOrderHandler.GetWorkOrder)
 		workOrderGroup.POST("/", workOrderHandler.CreateWorkOrder)
 		workOrderGroup.PUT("/:id", workOrderHandler.UpdateWorkOrder)
+	}
+
+	workOrderAttachmentHandler := &WorkOrderAttachmentHandler{DB: db}
+	workOrderAttachmentGroup := router.Group("/" + version + "/workOrderAttachment")
+	{
+		workOrderAttachmentGroup.GET("/download/:id", workOrderAttachmentHandler.DownloadAttachment)
+		workOrderAttachmentGroup.GET("/:workOrderId", workOrderAttachmentHandler.GetAttachments)
+		workOrderAttachmentGroup.POST("/:workOrderId/multiple", workOrderAttachmentHandler.UploadAttachments)
+		workOrderAttachmentGroup.DELETE("/:id", workOrderAttachmentHandler.DeleteAttachment)
+	}
+
+	userHandler := &UserHandler{DB: db}
+	userGroup := router.Group("/" + version + "/user")
+	userGroup.Use(administratorOnly(db))
+	{
+		userGroup.GET("/", userHandler.GetUsers)
+		userGroup.GET("/:id", userHandler.GetUser)
+		userGroup.POST("/", userHandler.CreateUser)
+		userGroup.PUT("/:id", userHandler.UpdateUser)
+		userGroup.PUT("/:id/password", userHandler.ChangePassword)
 	}
 
 	categoryHandler := &CategoryHandler{DB: db}
@@ -369,7 +465,8 @@ func main() {
 
 func CORSMiddleware() gin.HandlerFunc {
 	allowOrigins := map[string]bool{
-		"http://localhost:4200": true,
+		"http://localhost:4200":    true,
+		"http://192.168.1.10:4200": true,
 	}
 
 	return func(c *gin.Context) {
@@ -378,7 +475,7 @@ func CORSMiddleware() gin.HandlerFunc {
 		if allowOrigins[origin] {
 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-			c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT")
+			c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
 			c.Writer.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, Cache-Control, X-Requested-With")
 		}
 

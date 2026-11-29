@@ -1,15 +1,43 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ServiceRecordHandler struct {
 	DB *gorm.DB
+}
+
+// Lock the record while modifying it or its attachments so closing a job and
+// another modification cannot both proceed based on an outdated status.
+func beginEditableServiceRecord(c *gin.Context, db *gorm.DB, id interface{}) (*gorm.DB, ServiceRecord, bool) {
+	var record ServiceRecord
+	tx := db.Begin()
+	if tx.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": tx.Error.Error()})
+		return nil, record, false
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&record, id).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Service record not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return nil, record, false
+	}
+	if record.IsCompleted {
+		tx.Rollback()
+		c.JSON(http.StatusConflict, gin.H{"error": "ไม่สามารถแก้ไขงานที่ปิดแล้วได้"})
+		return nil, record, false
+	}
+	return tx, record, true
 }
 
 type repeatedServiceRecordRequest struct {
@@ -18,12 +46,28 @@ type repeatedServiceRecordRequest struct {
 	ServiceDate    time.Time `json:"serviceDate"`
 	Details        string    `json:"details"`
 	RepeatInterval string    `json:"repeatInterval"`
-	RepeatCount    int       `json:"repeatCount"`
+	RepeatEndDate  time.Time `json:"repeatEndDate"`
 }
+
+const maxRepeatedServiceRecords = 366
 
 func (h *ServiceRecordHandler) GetServiceRecords(c *gin.Context) {
 	var serviceRecords []ServiceRecord
 	query := h.DB.Order("service_date")
+	if recordType := c.Query("type"); recordType != "" {
+		query = query.Where("record_type = ?", recordType)
+	}
+	if err := query.Find(&serviceRecords).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, serviceRecords)
+}
+
+func (h *ServiceRecordHandler) GetServiceRecordsByAssetID(c *gin.Context) {
+	var serviceRecords []ServiceRecord
+	assetID := c.Param("assetId")
+	query := h.DB.Where("asset_id = ?", assetID).Order("service_date")
 	if recordType := c.Query("type"); recordType != "" {
 		query = query.Where("record_type = ?", recordType)
 	}
@@ -62,7 +106,18 @@ func (h *ServiceRecordHandler) CreateServiceRecord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "endDate must be after serviceDate"})
 		return
 	}
+	if !validGPSCoordinates(serviceRecord.Latitude, serviceRecord.Longitude) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+		return
+	}
 
+	if serviceRecord.IsCompleted {
+		if !requireAdministrator(c, h.DB) {
+			return
+		}
+		now := time.Now()
+		serviceRecord.CompletedAt = &now
+	}
 	if err := h.DB.Create(&serviceRecord).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -85,16 +140,23 @@ func (h *ServiceRecordHandler) CreateRepeatedServiceRecords(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Repeated service records support PM only"})
 		return
 	}
-	if request.RepeatCount < 1 || request.RepeatCount > 366 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "repeatCount must be between 1 and 366"})
+	if request.RepeatEndDate.IsZero() || request.ServiceDate.After(request.RepeatEndDate) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "repeatEndDate must be on or after serviceDate"})
 		return
 	}
 
-	records := make([]ServiceRecord, 0, request.RepeatCount)
-	for index := 0; index < request.RepeatCount; index++ {
+	records := make([]ServiceRecord, 0)
+	for index := 0; ; index++ {
 		serviceDate, ok := repeatServiceDate(request.ServiceDate, request.RepeatInterval, index)
 		if !ok {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid repeat interval"})
+			return
+		}
+		if serviceDate.After(request.RepeatEndDate) {
+			break
+		}
+		if len(records) == maxRepeatedServiceRecords {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "repeat range must not exceed 366 records"})
 			return
 		}
 		records = append(records, ServiceRecord{
@@ -137,20 +199,39 @@ func repeatServiceDate(start time.Time, interval string, occurrence int) (time.T
 }
 
 func (h *ServiceRecordHandler) UpdateServiceRecord(c *gin.Context) {
-	var serviceRecord ServiceRecord
 	id := c.Param("id")
-
-	if err := h.DB.First(&serviceRecord, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Service record not found"})
+	tx, serviceRecord, ok := beginEditableServiceRecord(c, h.DB, id)
+	if !ok {
 		return
 	}
+	defer tx.Rollback()
 
+	recordID := serviceRecord.ID
 	if err := c.ShouldBindJSON(&serviceRecord); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if serviceRecord.ID != recordID {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Service record ID cannot be changed"})
+		return
+	}
+	if !validGPSCoordinates(serviceRecord.Latitude, serviceRecord.Longitude) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+		return
+	}
+	if serviceRecord.IsCompleted {
+		if !requireAdministrator(c, tx) {
+			return
+		}
+		now := time.Now()
+		serviceRecord.CompletedAt = &now
+	}
 
-	if err := h.DB.Save(&serviceRecord).Error; err != nil {
+	if err := tx.Save(&serviceRecord).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if err := tx.Commit().Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -159,15 +240,18 @@ func (h *ServiceRecordHandler) UpdateServiceRecord(c *gin.Context) {
 }
 
 func (h *ServiceRecordHandler) DeleteServiceRecord(c *gin.Context) {
-	var serviceRecord ServiceRecord
 	id := c.Param("id")
-
-	if err := h.DB.First(&serviceRecord, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Service record not found"})
+	tx, serviceRecord, ok := beginEditableServiceRecord(c, h.DB, id)
+	if !ok {
 		return
 	}
+	defer tx.Rollback()
 
-	if err := h.DB.Delete(&serviceRecord).Error; err != nil {
+	if err := tx.Delete(&serviceRecord).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if err := tx.Commit().Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

@@ -9,6 +9,13 @@ type AssetHandler struct {
 	DB *gorm.DB
 }
 
+func validGPSCoordinates(latitude, longitude *float64) bool {
+	if latitude == nil || longitude == nil {
+		return latitude == nil && longitude == nil
+	}
+	return *latitude >= -90 && *latitude <= 90 && *longitude >= -180 && *longitude <= 180
+}
+
 func (h *AssetHandler) GetAssetsByCategory(c *gin.Context) {
 	categoryID := c.Param("category_id")
 	var assets []Asset
@@ -69,6 +76,7 @@ func (h *AssetHandler) GetAssets(c *gin.Context) {
 		Preload("Buildings").
 		Preload("Category").
 		Preload("Brand.Category").
+		Order("equipment_code ASC").
 		Find(&assets).Error; err != nil {
 		c.JSON(500, gin.H{"error": "Failed to fetch assets"})
 		return
@@ -104,6 +112,10 @@ func (h *AssetHandler) CreateAsset(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Invalid request"})
 		return
 	}
+	if !validGPSCoordinates(asset.Latitude, asset.Longitude) {
+		c.JSON(400, gin.H{"error": "Invalid GPS coordinates"})
+		return
+	}
 
 	buildings, err := h.getBuildings(asset.BuildingIDs)
 	if err != nil {
@@ -135,6 +147,10 @@ func (h *AssetHandler) UpdateAsset(c *gin.Context) {
 
 	if err := c.ShouldBindJSON(&asset); err != nil {
 		c.JSON(400, gin.H{"error": "Invalid request"})
+		return
+	}
+	if !validGPSCoordinates(asset.Latitude, asset.Longitude) {
+		c.JSON(400, gin.H{"error": "Invalid GPS coordinates"})
 		return
 	}
 

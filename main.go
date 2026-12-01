@@ -280,9 +280,24 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
+	logDir := os.Getenv("CMMS_LOG_DIR")
+	if logDir == "" {
+		logDir = "log"
+	}
+	audit, err := newAuditLog(logDir)
+	if err != nil {
+		log.Panicf("cannot initialize audit logging: %v", err)
+	}
+	defer func() {
+		if err := audit.Close(); err != nil {
+			log.Printf("cannot close audit logging: %v", err)
+		}
+	}()
+
 	router := gin.Default()
 	router.Use(CORSMiddleware())
 	router.Use(gin.Logger())
+	router.Use(auditMiddleware(audit, db))
 	router.Use(gin.Recovery())
 
 	if os.Getenv("production") == "true" {

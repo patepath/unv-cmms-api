@@ -110,7 +110,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		Password string `json:"password"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	if err := c.ShouldBindJSON(&input); err != nil ||
+	bindErr := c.ShouldBindJSON(&input)
+	username := strings.TrimSpace(input.Username)
+	if username != "" && utf8.RuneCountInString(username) <= 100 {
+		c.Set("auditLoginUsername", username)
+	}
+	if bindErr != nil ||
 		strings.TrimSpace(input.Username) == "" || utf8.RuneCountInString(strings.TrimSpace(input.Username)) > 100 ||
 		!validPassword(input.Password) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "กรุณาระบุชื่อผู้ใช้และรหัสผ่าน"})
@@ -164,37 +169,43 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	c.Set("auditUser", user)
 	c.JSON(http.StatusOK, gin.H{"token": token, "user": user})
 }
 
-func authenticatedUser(c *gin.Context, db *gorm.DB) (User, bool) {
+func lookupAuthenticatedUser(c *gin.Context, db *gorm.DB) (User, int, string) {
 	var user User
 	header := strings.Fields(c.GetHeader("Authorization"))
 	if len(header) != 2 || !strings.EqualFold(header[0], "Bearer") || len(header[1]) != 43 {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "กรุณาเข้าสู่ระบบ"})
-		return user, false
+		return user, http.StatusUnauthorized, "กรุณาเข้าสู่ระบบ"
 	}
 	var session AuthSession
 	err := db.Where("token_hash = ? AND expires_at > ?", tokenHash(header[1]), time.Now()).First(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"})
-		return user, false
+		return user, http.StatusUnauthorized, "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง"
 	}
 	if err != nil {
 		log.Printf("session lookup failed: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถตรวจสอบเซสชันได้"})
-		return user, false
+		return user, http.StatusInternalServerError, "ไม่สามารถตรวจสอบเซสชันได้"
 	}
 	err = db.First(&user, session.UserID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !user.IsActive) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "บัญชีผู้ใช้ไม่พร้อมใช้งาน"})
-		return User{}, false
+		return User{}, http.StatusUnauthorized, "บัญชีผู้ใช้ไม่พร้อมใช้งาน"
 	}
 	if err != nil {
 		log.Printf("session user lookup failed: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถตรวจสอบผู้ใช้งานได้"})
+		return User{}, http.StatusInternalServerError, "ไม่สามารถตรวจสอบผู้ใช้งานได้"
+	}
+	return user, 0, ""
+}
+
+func authenticatedUser(c *gin.Context, db *gorm.DB) (User, bool) {
+	user, status, message := lookupAuthenticatedUser(c, db)
+	if status != 0 {
+		c.JSON(status, gin.H{"error": message})
 		return User{}, false
 	}
+	c.Set("auditUser", user)
 	return user, true
 }
 

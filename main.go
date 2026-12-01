@@ -27,20 +27,21 @@ type Brand struct {
 }
 
 type ServiceRecord struct {
-	ID          uint           `gorm:"primaryKey" json:"id"`
-	AssetID     uint           `gorm:"not null" json:"assetId"`
-	RecordType  string         `gorm:"size:10;not null;default:'OM';index" json:"recordType"`
-	ServiceDate time.Time      `json:"serviceDate,omitempty"`
-	EndDate     *time.Time     `json:"endDate,omitempty"`
-	Details     string         `gorm:"type:text" json:"details"`
-	WorkLog     string         `gorm:"type:text" json:"workLog"`
-	Latitude    *float64       `json:"latitude"`
-	Longitude   *float64       `json:"longitude"`
-	IsCompleted bool           `gorm:"not null;default:false" json:"isCompleted"`
-	CreatedAt   time.Time      `json:"createdAt"`
-	CompletedAt *time.Time     `json:"completedAt,omitempty"`
-	UpdatedAt   time.Time      `json:"updatedAt"`
-	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+	ID             uint           `gorm:"primaryKey" json:"id"`
+	AssetID        uint           `gorm:"not null" json:"assetId"`
+	RecordType     string         `gorm:"size:10;not null;default:'OM';index" json:"recordType"`
+	ServiceDate    time.Time      `json:"serviceDate,omitempty"`
+	EndDate        *time.Time     `json:"endDate,omitempty"`
+	Details        string         `gorm:"type:text" json:"details"`
+	WorkLog        string         `gorm:"type:text" json:"workLog"`
+	Latitude       *float64       `json:"latitude"`
+	Longitude      *float64       `json:"longitude"`
+	DistanceMeters *float64       `json:"distanceMeters"`
+	IsCompleted    bool           `gorm:"not null;default:false" json:"isCompleted"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	CompletedAt    *time.Time     `json:"completedAt,omitempty"`
+	UpdatedAt      time.Time      `json:"updatedAt"`
+	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 type Attachment struct {
@@ -56,20 +57,23 @@ type Attachment struct {
 }
 
 type WorkOrder struct {
-	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	Title         string     `gorm:"size:255;not null" json:"title"`
-	AssetID       *uint64    `gorm:"index" json:"assetId"`
-	LegacyAsset   *string    `gorm:"column:asset;size:255" json:"-"`
-	Priority      string     `gorm:"size:20;not null;default:'Medium'" json:"priority"`
-	Assignee      string     `gorm:"size:255;not null;default:'Unassigned'" json:"assignee"`
-	Status        string     `gorm:"size:30;not null;default:'Open';index" json:"status"`
-	ScheduledDate string     `gorm:"type:date;not null;index" json:"scheduledDate"`
-	Time          string     `gorm:"size:5;not null" json:"time"`
-	Details       string     `gorm:"type:text" json:"details"`
-	WorkLog       string     `gorm:"type:text" json:"workLog"`
-	CompletedAt   *time.Time `json:"completedAt,omitempty"`
-	CreatedAt     time.Time  `gorm:"autoCreateTime" json:"createdAt"`
-	UpdatedAt     time.Time  `gorm:"autoUpdateTime" json:"updatedAt"`
+	ID             uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	Title          string     `gorm:"size:255;not null" json:"title"`
+	AssetID        *uint64    `gorm:"index" json:"assetId"`
+	LegacyAsset    *string    `gorm:"column:asset;size:255" json:"-"`
+	Priority       string     `gorm:"size:20;not null;default:'Medium'" json:"priority"`
+	Assignee       string     `gorm:"size:255;not null;default:'Unassigned'" json:"assignee"`
+	Status         string     `gorm:"size:30;not null;default:'Open';index" json:"status"`
+	ScheduledDate  string     `gorm:"type:date;not null;index" json:"scheduledDate"`
+	Time           string     `gorm:"size:5;not null" json:"time"`
+	Details        string     `gorm:"type:text" json:"details"`
+	WorkLog        string     `gorm:"type:text" json:"workLog"`
+	Latitude       *float64   `json:"latitude"`
+	Longitude      *float64   `json:"longitude"`
+	DistanceMeters *float64   `json:"distanceMeters"`
+	CompletedAt    *time.Time `json:"completedAt,omitempty"`
+	CreatedAt      time.Time  `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt      time.Time  `gorm:"autoUpdateTime" json:"updatedAt"`
 }
 
 type DataMigration struct {
@@ -327,6 +331,7 @@ func main() {
 	workOrderGroup := router.Group("/" + version + "/workOrder")
 	{
 		workOrderGroup.GET("/", workOrderHandler.GetWorkOrders)
+		workOrderGroup.GET("/technicians", workOrderHandler.GetTechnicians)
 		workOrderGroup.GET("/:id", workOrderHandler.GetWorkOrder)
 		workOrderGroup.POST("/", workOrderHandler.CreateWorkOrder)
 		workOrderGroup.PUT("/:id", workOrderHandler.UpdateWorkOrder)

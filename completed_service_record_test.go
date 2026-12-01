@@ -40,11 +40,20 @@ type recordTestDB struct {
 	workOrderUpdateArgs   []driver.NamedValue
 	workOrderAssetUpdated bool
 	workOrderAssetValue   driver.Value
+	workOrderLatitude     driver.Value
+	workOrderLongitude    driver.Value
+	workOrderDistance     driver.Value
+	recordLatitude        driver.Value
+	recordLongitude       driver.Value
+	recordDistance        driver.Value
 	assetMissing          bool
 	assetError            error
 	authUser              *User
 	authSession           *AuthSession
 	authSessionError      error
+	technician            *User
+	technicianError       error
+	technicianQueryArgs   []driver.NamedValue
 }
 
 type recordTestConnector struct{ db *recordTestDB }
@@ -96,6 +105,18 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		return rows, nil
 	}
 	if strings.Contains(query, "`users`") {
+		if strings.Contains(query, "role = ?") && strings.Contains(query, "full_name") {
+			c.db.technicianQueryArgs = append(c.db.technicianQueryArgs, args...)
+			if c.db.technicianError != nil {
+				return nil, c.db.technicianError
+			}
+			rows := &recordTestRows{columns: []string{"id", "username", "full_name", "is_active"}}
+			if c.db.technician != nil && len(args) > 0 && args[0].Value == "Technician" {
+				rows.values = []driver.Value{int64(c.db.technician.ID), c.db.technician.Username,
+					c.db.technician.FullName, c.db.technician.IsActive}
+			}
+			return rows, nil
+		}
 		rows := &recordTestRows{columns: []string{"id", "username", "full_name", "role", "is_active", "password_hash"}}
 		if c.db.authUser != nil && len(args) > 0 &&
 			(fmt.Sprint(args[0].Value) == c.db.authUser.Username || fmt.Sprint(args[0].Value) == fmt.Sprint(c.db.authUser.ID) ||
@@ -114,13 +135,14 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		if c.db.workOrderError != nil {
 			return nil, c.db.workOrderError
 		}
-		rows := &recordTestRows{columns: []string{"id", "title", "asset_id", "details", "status"}}
+		rows := &recordTestRows{columns: []string{"id", "title", "asset_id", "details", "status", "latitude", "longitude", "distance_meters"}}
 		if !c.db.workOrderMissing {
 			assetID := driver.Value(int64(1))
 			if c.db.workOrderAssetUpdated {
 				assetID = c.db.workOrderAssetValue
 			}
-			rows.values = []driver.Value{int64(5), "repair", assetID, "inspect", c.db.workOrderStatus}
+			rows.values = []driver.Value{int64(5), "repair", assetID, "inspect", c.db.workOrderStatus,
+				c.db.workOrderLatitude, c.db.workOrderLongitude, c.db.workOrderDistance}
 		}
 		return rows, nil
 	}
@@ -141,8 +163,9 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		}, nil
 	}
 	return &recordTestRows{
-		columns: []string{"id", "asset_id", "record_type", "is_completed", "details"},
-		values:  []driver.Value{int64(5), int64(1), c.db.recordType, c.db.completed, "original"},
+		columns: []string{"id", "asset_id", "record_type", "is_completed", "details", "latitude", "longitude", "distance_meters"},
+		values: []driver.Value{int64(5), int64(1), c.db.recordType, c.db.completed, "original",
+			c.db.recordLatitude, c.db.recordLongitude, c.db.recordDistance},
 	}, nil
 }
 func (c recordTestConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -177,6 +200,17 @@ func (c recordTestConn) ExecContext(_ context.Context, query string, args []driv
 		if strings.Contains(query, "`asset_id`=?") {
 			c.db.workOrderAssetUpdated = true
 			c.db.workOrderAssetValue = args[0].Value
+		}
+		setPart := strings.SplitN(strings.SplitN(query, " SET ", 2)[1], " WHERE ", 2)[0]
+		for i, assignment := range strings.Split(setPart, ",") {
+			switch strings.TrimSpace(assignment) {
+			case "`latitude`=?":
+				c.db.workOrderLatitude = args[i].Value
+			case "`longitude`=?":
+				c.db.workOrderLongitude = args[i].Value
+			case "`distance_meters`=?":
+				c.db.workOrderDistance = args[i].Value
+			}
 		}
 	}
 	if strings.HasPrefix(query, "INSERT INTO `assets`") {

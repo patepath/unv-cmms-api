@@ -34,6 +34,68 @@ func TestVerifyPassword(t *testing.T) {
 	}
 }
 
+func TestWorkOrderTechnicians(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	token := strings.Repeat("a", 43)
+	for _, test := range []struct {
+		name       string
+		role       string
+		active     bool
+		useToken   bool
+		dbError    bool
+		wantStatus int
+	}{
+		{"anonymous", "", false, false, false, http.StatusUnauthorized},
+		{"inactive", "Technician", false, true, false, http.StatusUnauthorized},
+		{"technician", "Technician", true, true, false, http.StatusOK},
+		{"administrator", "Administrator", true, true, false, http.StatusOK},
+		{"database error", "Technician", true, true, true, http.StatusInternalServerError},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := &recordTestDB{
+				authUser:    &User{ID: 1, Username: "caller", Role: test.role, IsActive: test.active},
+				authSession: &AuthSession{TokenHash: tokenHash(token), UserID: 1, ExpiresAt: time.Now().Add(time.Hour)},
+				technician:  &User{ID: 2, Username: "tech", FullName: "Technician Name", IsActive: false},
+			}
+			if test.dbError {
+				state.technicianError = errors.New("database unavailable")
+			}
+			conn := sql.OpenDB(recordTestConnector{state})
+			defer conn.Close()
+			db, err := gorm.Open(mysql.New(mysql.Config{Conn: conn, SkipInitializeWithVersion: true}), &gorm.Config{
+				DisableAutomaticPing: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			router := gin.New()
+			router.GET("/technicians", (&WorkOrderHandler{DB: db}).GetTechnicians)
+			request := httptest.NewRequest(http.MethodGet, "/technicians", nil)
+			if test.useToken {
+				request.Header.Set("Authorization", "Bearer "+token)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.wantStatus {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if test.wantStatus == http.StatusOK {
+				var technicians []workOrderTechnician
+				if err := json.Unmarshal(response.Body.Bytes(), &technicians); err != nil ||
+					len(technicians) != 1 || technicians[0].Username != "tech" || technicians[0].IsActive {
+					t.Fatalf("technicians=%+v error=%v", technicians, err)
+				}
+				if len(state.technicianQueryArgs) != 1 || state.technicianQueryArgs[0].Value != "Technician" {
+					t.Fatalf("technician query arguments=%v", state.technicianQueryArgs)
+				}
+				if response.Header().Get("Cache-Control") != "no-store" {
+					t.Fatal("technician list must not be cached")
+				}
+			}
+		})
+	}
+}
+
 func TestAdministratorServiceRecordClosure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	token := strings.Repeat("a", 43)

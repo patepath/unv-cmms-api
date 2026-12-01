@@ -1,6 +1,10 @@
 package main
 
 import (
+	"errors"
+	"log"
+	"math"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -14,6 +18,31 @@ func validGPSCoordinates(latitude, longitude *float64) bool {
 		return latitude == nil && longitude == nil
 	}
 	return *latitude >= -90 && *latitude <= 90 && *longitude >= -180 && *longitude <= 180
+}
+
+func workDistanceMeters(db *gorm.DB, assetID *uint64, latitude, longitude *float64) (*float64, error) {
+	if assetID == nil || latitude == nil || longitude == nil {
+		return nil, nil
+	}
+	var asset Asset
+	if err := db.Select("id", "latitude", "longitude").First(&asset, *assetID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		log.Printf("work GPS asset lookup failed: %v", err)
+		return nil, err
+	}
+	if asset.Latitude == nil || asset.Longitude == nil ||
+		!validGPSCoordinates(asset.Latitude, asset.Longitude) {
+		return nil, nil
+	}
+	const radians = math.Pi / 180
+	dLat := (*latitude - *asset.Latitude) * radians
+	dLon := (*longitude - *asset.Longitude) * radians
+	a := math.Pow(math.Sin(dLat/2), 2) +
+		math.Cos(*asset.Latitude*radians)*math.Cos(*latitude*radians)*math.Pow(math.Sin(dLon/2), 2)
+	distance := 2 * 6371000 * math.Asin(math.Sqrt(math.Min(1, a)))
+	return &distance, nil
 }
 
 func (h *AssetHandler) GetAssetsByCategory(c *gin.Context) {

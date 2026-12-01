@@ -16,6 +16,30 @@ type WorkOrderHandler struct {
 	DB *gorm.DB
 }
 
+type workOrderTechnician struct {
+	ID       uint   `json:"id"`
+	Username string `json:"username"`
+	FullName string `json:"fullName"`
+	IsActive bool   `json:"isActive"`
+}
+
+func (h *WorkOrderHandler) GetTechnicians(c *gin.Context) {
+	if _, ok := authenticatedUser(c, h.DB); !ok {
+		return
+	}
+	technicians := make([]workOrderTechnician, 0)
+	if err := h.DB.Model(&User{}).
+		Select("id", "username", "full_name", "is_active").
+		Where("role = ?", "Technician").
+		Order("full_name").Order("username").Find(&technicians).Error; err != nil {
+		log.Printf("work order technician lookup failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถโหลดรายชื่อช่างเทคนิคได้"})
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, technicians)
+}
+
 func migrateWorkOrderAssets(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&DataMigration{
@@ -130,6 +154,16 @@ func (h *WorkOrderHandler) CreateWorkOrder(c *gin.Context) {
 	if !validateWorkOrderAsset(c, h.DB, workOrder.AssetID) {
 		return
 	}
+	if !validGPSCoordinates(workOrder.Latitude, workOrder.Longitude) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+		return
+	}
+	distance, err := workDistanceMeters(h.DB, workOrder.AssetID, workOrder.Latitude, workOrder.Longitude)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถคำนวณระยะจากเครื่องจักรได้"})
+		return
+	}
+	workOrder.DistanceMeters = distance
 	if workOrder.Status == "Completed" {
 		now := time.Now()
 		workOrder.CompletedAt = &now
@@ -160,17 +194,25 @@ func (h *WorkOrderHandler) UpdateWorkOrder(c *gin.Context) {
 		Time          *string         `json:"time"`
 		Details       *string         `json:"details"`
 		WorkLog       *string         `json:"workLog"`
+		Latitude      json.RawMessage `json:"latitude"`
+		Longitude     json.RawMessage `json:"longitude"`
+		Distance      json.RawMessage `json:"distanceMeters"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if input.Distance != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Distance is calculated from GPS coordinates"})
 		return
 	}
 	if input.Status != nil && *input.Status == "Completed" && !requireAdministrator(c, tx) {
 		return
 	}
 	updates := map[string]any{}
+	assetID := workOrder.AssetID
 	if input.AssetID != nil {
-		var assetID *uint64
+		assetID = nil
 		if err := json.Unmarshal(input.AssetID, &assetID); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "assetId must be a positive integer or null"})
 			return
@@ -179,6 +221,32 @@ func (h *WorkOrderHandler) UpdateWorkOrder(c *gin.Context) {
 			return
 		}
 		updates["asset_id"] = assetID
+		if input.Latitude == nil &&
+			((assetID == nil) != (workOrder.AssetID == nil) ||
+				assetID != nil && workOrder.AssetID != nil && *assetID != *workOrder.AssetID) {
+			updates["distance_meters"] = nil
+		}
+	}
+	if (input.Latitude == nil) != (input.Longitude == nil) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+		return
+	}
+	if input.Latitude != nil {
+		var latitude, longitude *float64
+		if err := json.Unmarshal(input.Latitude, &latitude); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+			return
+		}
+		if err := json.Unmarshal(input.Longitude, &longitude); err != nil || !validGPSCoordinates(latitude, longitude) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
+			return
+		}
+		distance, err := workDistanceMeters(tx, assetID, latitude, longitude)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถคำนวณระยะจากเครื่องจักรได้"})
+			return
+		}
+		updates["latitude"], updates["longitude"], updates["distance_meters"] = latitude, longitude, distance
 	}
 	if input.Title != nil {
 		updates["title"] = *input.Title

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -110,6 +112,13 @@ func (h *ServiceRecordHandler) CreateServiceRecord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
 		return
 	}
+	assetID := uint64(serviceRecord.AssetID)
+	distance, err := workDistanceMeters(h.DB, &assetID, serviceRecord.Latitude, serviceRecord.Longitude)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถคำนวณระยะจากเครื่องจักรได้"})
+		return
+	}
+	serviceRecord.DistanceMeters = distance
 
 	if serviceRecord.IsCompleted {
 		if !requireAdministrator(c, h.DB) {
@@ -207,7 +216,18 @@ func (h *ServiceRecordHandler) UpdateServiceRecord(c *gin.Context) {
 	defer tx.Rollback()
 
 	recordID := serviceRecord.ID
-	if err := c.ShouldBindJSON(&serviceRecord); err != nil {
+	originalAssetID := serviceRecord.AssetID
+	originalDistance := serviceRecord.DistanceMeters
+	if err := c.ShouldBindBodyWith(&serviceRecord, binding.JSON); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var gpsInput struct {
+		Latitude  json.RawMessage `json:"latitude"`
+		Longitude json.RawMessage `json:"longitude"`
+		Distance  json.RawMessage `json:"distanceMeters"`
+	}
+	if err := c.ShouldBindBodyWith(&gpsInput, binding.JSON); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -215,9 +235,26 @@ func (h *ServiceRecordHandler) UpdateServiceRecord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Service record ID cannot be changed"})
 		return
 	}
-	if !validGPSCoordinates(serviceRecord.Latitude, serviceRecord.Longitude) {
+	if gpsInput.Distance != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Distance is calculated from GPS coordinates"})
+		return
+	}
+	if (gpsInput.Latitude == nil) != (gpsInput.Longitude == nil) ||
+		!validGPSCoordinates(serviceRecord.Latitude, serviceRecord.Longitude) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid GPS coordinates"})
 		return
+	}
+	serviceRecord.DistanceMeters = originalDistance
+	if gpsInput.Latitude != nil {
+		assetID := uint64(serviceRecord.AssetID)
+		distance, err := workDistanceMeters(tx, &assetID, serviceRecord.Latitude, serviceRecord.Longitude)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "ไม่สามารถคำนวณระยะจากเครื่องจักรได้"})
+			return
+		}
+		serviceRecord.DistanceMeters = distance
+	} else if serviceRecord.AssetID != originalAssetID {
+		serviceRecord.DistanceMeters = nil
 	}
 	if serviceRecord.IsCompleted {
 		if !requireAdministrator(c, tx) {

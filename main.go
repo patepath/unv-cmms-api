@@ -103,10 +103,11 @@ type WorkOrderAttachment struct {
 }
 
 type Building struct {
-	ID        uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Code      string    `gorm:"size:20;column:code" json:"code"`
-	Name      string    `gorm:"size:255;not null;column:name" json:"name"`
-	CreatedAt time.Time `gorm:"autoCreateTime;column:created_at" json:"created_at"`
+	ID        uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	Code      string         `gorm:"size:20;column:code" json:"code"`
+	Name      string         `gorm:"size:255;not null;column:name" json:"name"`
+	CreatedAt time.Time      `gorm:"autoCreateTime;column:created_at" json:"created_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 type Asset struct {
@@ -390,7 +391,7 @@ func main() {
 		buildingGroup.GET("/:building_code", buildingHandler.GetBuilding)
 		buildingGroup.POST("/", buildingHandler.CreateBuilding)
 		buildingGroup.PUT("/:building_code", buildingHandler.UpdateBuilding)
-		//buildingGroup.DELETE("/:building_code", buildingHandler.DeleteBuilding)
+		buildingGroup.DELETE("/id/:id", buildingHandler.DeleteBuilding)
 	}
 
 	brandHandler := &BrandHandler{DB: db}

@@ -1,3 +1,13 @@
+# Building deletion
+
+Deleting a building marks `buildings.deleted_at` instead of removing the row.
+Normal building queries and asset building lists exclude it, and it cannot be
+selected for new associations. Existing asset-building links remain in the
+database, including when an asset is edited. Back up the database and deploy
+the API first: startup AutoMigrate adds the nullable column and its index.
+Deletion uses `DELETE /api/v1/building/id/:id`; restoring a building requires
+an administrative database operation.
+
 # Authentication and administrator audit logs
 
 The API writes newline-delimited JSON to `log/authentication-YYYY-MM.log`

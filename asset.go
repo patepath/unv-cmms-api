@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type AssetHandler struct {
@@ -146,18 +147,21 @@ func (h *AssetHandler) CreateAsset(c *gin.Context) {
 		return
 	}
 
-	buildings, err := h.getBuildings(asset.BuildingIDs)
-	if err != nil {
-		c.JSON(400, gin.H{"error": "One or more buildings were not found"})
-		return
-	}
-
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		buildings, err := getBuildings(tx, asset.BuildingIDs)
+		if err != nil {
+			return err
+		}
 		if err := tx.Omit("Buildings").Create(&asset).Error; err != nil {
 			return err
 		}
 		return tx.Model(&asset).Association("Buildings").Replace(buildings)
-	}); err != nil {
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(400, gin.H{"error": "One or more buildings were not found"})
+		return
+	}
+	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to create asset"})
 		return
 	}
@@ -183,25 +187,38 @@ func (h *AssetHandler) UpdateAsset(c *gin.Context) {
 		return
 	}
 
-	var buildings []Building
-	if asset.BuildingIDs != nil {
-		var err error
-		buildings, err = h.getBuildings(asset.BuildingIDs)
-		if err != nil {
-			c.JSON(400, gin.H{"error": "One or more buildings were not found"})
-			return
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var buildings []Building
+		if asset.BuildingIDs != nil {
+			var err error
+			buildings, err = getBuildings(tx, asset.BuildingIDs)
+			if err != nil {
+				return err
+			}
 		}
-	}
-
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("Buildings").Save(&asset).Error; err != nil {
 			return err
 		}
 		if asset.BuildingIDs != nil {
-			return tx.Model(&asset).Association("Buildings").Replace(buildings)
+			// Keep links to soft-deleted buildings that are no longer sent by clients.
+			query := "DELETE FROM asset_buildings WHERE asset_id = ? AND building_id IN (SELECT id FROM buildings WHERE deleted_at IS NULL)"
+			args := []interface{}{asset.ID}
+			if len(asset.BuildingIDs) > 0 {
+				query += " AND building_id NOT IN ?"
+				args = append(args, asset.BuildingIDs)
+			}
+			if err := tx.Exec(query, args...).Error; err != nil {
+				return err
+			}
+			return tx.Model(&asset).Association("Buildings").Append(buildings)
 		}
 		return nil
-	}); err != nil {
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(400, gin.H{"error": "One or more buildings were not found"})
+		return
+	}
+	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to update asset"})
 		return
 	}
@@ -220,13 +237,13 @@ func (h *AssetHandler) DeleteAsset(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "Asset deleted successfully"})
 }
 
-func (h *AssetHandler) getBuildings(ids []uint) ([]Building, error) {
+func getBuildings(db *gorm.DB, ids []uint) ([]Building, error) {
 	if len(ids) == 0 {
 		return []Building{}, nil
 	}
 
 	var buildings []Building
-	if err := h.DB.Where("id IN ?", ids).Find(&buildings).Error; err != nil {
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ?", ids).Find(&buildings).Error; err != nil {
 		return nil, err
 	}
 	if len(buildings) != len(ids) {

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type BuildingHandler struct {
@@ -50,19 +53,27 @@ func (h *BuildingHandler) CreateBuilding(c *gin.Context) {
 func (h *BuildingHandler) UpdateBuilding(c *gin.Context) {
 	buildingCode := c.Param("building_code")
 	var building Building
-	if err := h.DB.Where("code = ?", buildingCode).First(&building).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Building not found"})
-			return
+	var bindErr error
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("code = ?", buildingCode).First(&building).Error; err != nil {
+			return err
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		id := building.ID
+		if bindErr = c.ShouldBindJSON(&building); bindErr != nil {
+			return bindErr
+		}
+		building.ID = id
+		return tx.Save(&building).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Building not found"})
 		return
 	}
-	if err := c.ShouldBindJSON(&building); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if bindErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": bindErr.Error()})
 		return
 	}
-	if err := h.DB.Save(&building).Error; err != nil {
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -70,9 +81,18 @@ func (h *BuildingHandler) UpdateBuilding(c *gin.Context) {
 }
 
 func (h *BuildingHandler) DeleteBuilding(c *gin.Context) {
-	buildingCode := c.Param("building_code")
-	if err := h.DB.Where("code = ?", buildingCode).Delete(&Building{}).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid building ID"})
+		return
+	}
+	result := h.DB.Delete(&Building{}, id)
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": result.Error.Error()})
+		return
+	}
+	if result.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Building not found"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Building deleted successfully"})

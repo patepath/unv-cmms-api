@@ -46,6 +46,7 @@ type recordTestDB struct {
 	recordLatitude        driver.Value
 	recordLongitude       driver.Value
 	recordDistance        driver.Value
+	recordChecklist       driver.Value
 	assetMissing          bool
 	assetError            error
 	authUser              *User
@@ -163,9 +164,9 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		}, nil
 	}
 	return &recordTestRows{
-		columns: []string{"id", "asset_id", "record_type", "is_completed", "details", "latitude", "longitude", "distance_meters"},
+		columns: []string{"id", "asset_id", "record_type", "is_completed", "details", "latitude", "longitude", "distance_meters", "pm_checklist"},
 		values: []driver.Value{int64(5), int64(1), c.db.recordType, c.db.completed, "original",
-			c.db.recordLatitude, c.db.recordLongitude, c.db.recordDistance},
+			c.db.recordLatitude, c.db.recordLongitude, c.db.recordDistance, c.db.recordChecklist},
 	}, nil
 }
 func (c recordTestConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -189,6 +190,12 @@ func (c recordTestConn) ExecContext(_ context.Context, query string, args []driv
 	}
 	if strings.HasPrefix(query, "UPDATE `service_records`") {
 		c.db.updateArgs = append(c.db.updateArgs, args...)
+		setPart := strings.SplitN(strings.SplitN(query, " SET ", 2)[1], " WHERE ", 2)[0]
+		for i, assignment := range strings.Split(setPart, ",") {
+			if strings.TrimSpace(assignment) == "`pm_checklist`=?" {
+				c.db.recordChecklist = args[i].Value
+			}
+		}
 	}
 	if strings.HasPrefix(query, "UPDATE `assets`") {
 		c.db.assetUpdateArgs = append(c.db.assetUpdateArgs, args...)

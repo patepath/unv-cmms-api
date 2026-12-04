@@ -34,6 +34,7 @@ type ServiceRecord struct {
 	EndDate        *time.Time     `json:"endDate,omitempty"`
 	Details        string         `gorm:"type:text" json:"details"`
 	WorkLog        string         `gorm:"type:text" json:"workLog"`
+	PMChecklist    *PMChecklist   `gorm:"serializer:json;type:longtext" json:"pmChecklist"`
 	Latitude       *float64       `json:"latitude"`
 	Longitude      *float64       `json:"longitude"`
 	DistanceMeters *float64       `json:"distanceMeters"`

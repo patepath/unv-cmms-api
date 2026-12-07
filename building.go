@@ -37,6 +37,23 @@ func (h *BuildingHandler) GetBuilding(c *gin.Context) {
 	c.JSON(http.StatusOK, building)
 }
 
+func (h *BuildingHandler) GetBuildingByID(c *gin.Context) {
+	id, ok := parseBuildingID(c)
+	if !ok {
+		return
+	}
+	var building Building
+	if err := h.DB.First(&building, id).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Building not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, building)
+}
+
 func (h *BuildingHandler) CreateBuilding(c *gin.Context) {
 	var building Building
 	if err := c.ShouldBindJSON(&building); err != nil {
@@ -52,10 +69,26 @@ func (h *BuildingHandler) CreateBuilding(c *gin.Context) {
 
 func (h *BuildingHandler) UpdateBuilding(c *gin.Context) {
 	buildingCode := c.Param("building_code")
+	h.updateBuilding(c, func(tx *gorm.DB) *gorm.DB {
+		return tx.Where("code = ?", buildingCode)
+	})
+}
+
+func (h *BuildingHandler) UpdateBuildingByID(c *gin.Context) {
+	id, ok := parseBuildingID(c)
+	if !ok {
+		return
+	}
+	h.updateBuilding(c, func(tx *gorm.DB) *gorm.DB {
+		return tx.Where("id = ?", id)
+	})
+}
+
+func (h *BuildingHandler) updateBuilding(c *gin.Context, lookup func(*gorm.DB) *gorm.DB) {
 	var building Building
 	var bindErr error
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("code = ?", buildingCode).First(&building).Error; err != nil {
+		if err := lookup(tx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&building).Error; err != nil {
 			return err
 		}
 		id := building.ID
@@ -81,9 +114,8 @@ func (h *BuildingHandler) UpdateBuilding(c *gin.Context) {
 }
 
 func (h *BuildingHandler) DeleteBuilding(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || id == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid building ID"})
+	id, ok := parseBuildingID(c)
+	if !ok {
 		return
 	}
 	result := h.DB.Delete(&Building{}, id)
@@ -96,4 +128,13 @@ func (h *BuildingHandler) DeleteBuilding(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Building deleted successfully"})
+}
+
+func parseBuildingID(c *gin.Context) (uint64, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid building ID"})
+		return 0, false
+	}
+	return id, true
 }

@@ -388,8 +388,10 @@ func main() {
 	buildingGroup := router.Group("/" + version + "/building")
 	{
 		buildingGroup.GET("/", buildingHandler.GetBuildings)
+		buildingGroup.GET("/id/:id", buildingHandler.GetBuildingByID)
 		buildingGroup.GET("/:building_code", buildingHandler.GetBuilding)
 		buildingGroup.POST("/", buildingHandler.CreateBuilding)
+		buildingGroup.PUT("/id/:id", buildingHandler.UpdateBuildingByID)
 		buildingGroup.PUT("/:building_code", buildingHandler.UpdateBuilding)
 		buildingGroup.DELETE("/id/:id", buildingHandler.DeleteBuilding)
 	}

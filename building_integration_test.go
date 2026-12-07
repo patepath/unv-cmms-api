@@ -56,7 +56,9 @@ func TestBuildingSoftDeleteMySQL(t *testing.T) {
 	assetHandler := &AssetHandler{DB: db}
 	router := gin.New()
 	router.GET("/building", buildingHandler.GetBuildings)
+	router.GET("/building/id/:id", buildingHandler.GetBuildingByID)
 	router.GET("/building/:building_code", buildingHandler.GetBuilding)
+	router.PUT("/building/id/:id", buildingHandler.UpdateBuildingByID)
 	router.PUT("/building/:building_code", buildingHandler.UpdateBuilding)
 	router.DELETE("/building/id/:id", buildingHandler.DeleteBuilding)
 	router.GET("/asset", assetHandler.GetAssets)
@@ -73,7 +75,15 @@ func TestBuildingSoftDeleteMySQL(t *testing.T) {
 		return res
 	}
 	deletedID := buildings[0].ID
-	res := call(http.MethodDelete, fmt.Sprintf("/building/id/%d", deletedID), "")
+	res := call(http.MethodGet, fmt.Sprintf("/building/id/%d", buildings[1].ID), "")
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"code":"B2"`) {
+		t.Fatalf("building lookup by ID: %d %s", res.Code, res.Body)
+	}
+	res = call(http.MethodPut, fmt.Sprintf("/building/id/%d", buildings[1].ID), `{"code":"B2","name":"updated by ID"}`)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"name":"updated by ID"`) {
+		t.Fatalf("building update by ID: %d %s", res.Code, res.Body)
+	}
+	res = call(http.MethodDelete, fmt.Sprintf("/building/id/%d", deletedID), "")
 	if res.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", res.Code, res.Body)
 	}
@@ -92,6 +102,12 @@ func TestBuildingSoftDeleteMySQL(t *testing.T) {
 	}
 	if res = call(http.MethodPut, "/building/B1", `{"name":"restored"}`); res.Code != http.StatusNotFound {
 		t.Fatalf("deleted building update: %d %s", res.Code, res.Body)
+	}
+	if res = call(http.MethodGet, fmt.Sprintf("/building/id/%d", deletedID), ""); res.Code != http.StatusNotFound {
+		t.Fatalf("deleted building lookup by ID: %d %s", res.Code, res.Body)
+	}
+	if res = call(http.MethodPut, fmt.Sprintf("/building/id/%d", deletedID), `{"name":"restored"}`); res.Code != http.StatusNotFound {
+		t.Fatalf("deleted building update by ID: %d %s", res.Code, res.Body)
 	}
 	if res = call(http.MethodDelete, fmt.Sprintf("/building/id/%d", deletedID), ""); res.Code != http.StatusNotFound {
 		t.Fatalf("repeated delete: %d %s", res.Code, res.Body)

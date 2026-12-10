@@ -1,3 +1,22 @@
+# Asset round-trip integration test
+
+The optional `TestAssetRoundTripMySQL` test runs create, update and retrieval
+for every asset category against MySQL/MariaDB. Set `ASSET_ROUNDTRIP_TEST_DSN`
+to a **dedicated, disposable** database named `cmms_asset_roundtrip_test`,
+then run `go test -run TestAssetRoundTripMySQL -v`. The test migrates the
+database schema and rolls back its test records; never point it at a live
+database.
+
+# Work-order and maintenance integration test
+
+`TestWorkflowRoundTripsMySQL` exercises 50 work orders, 50 OM records and 50
+PM records, including file uploads, downloads and closure. Set
+`CMMS_WORKFLOW_ROUNDTRIP_TEST_DSN` to a **dedicated, disposable** database named
+`cmms_workflow_roundtrip_test`, then run
+`go test -run TestWorkflowRoundTripsMySQL -v`. This test creates and commits
+records in that database and uses a temporary directory for files. Never use
+a live database.
+
 # Building deletion
 
 Deleting a building marks `buildings.deleted_at` instead of removing the row.
@@ -7,6 +26,68 @@ database, including when an asset is edited. Back up the database and deploy
 the API first: startup AutoMigrate adds the nullable column and its index.
 Deletion uses `DELETE /api/v1/building/id/:id`; restoring a building requires
 an administrative database operation.
+
+# Fire pump specifications
+
+Back up the database and deploy the API first. Startup AutoMigrate adds the
+diesel-engine, fire-pump and battery specification columns. Existing values
+stored in generic motor, pump or battery fields are not copied to the new
+fields; review and enter them for existing fire pumps.
+
+# Jockey pump specifications
+
+The form uses category ID 15 and the existing `spec_pump_id` relationship.
+Ensure that category 15 is the jockey pump category in each environment.
+Back up the database and deploy the API first; startup AutoMigrate adds the
+jockey pump brand, model, power and unit columns. Existing free-text
+`jockey_pump_specs` values are retained and shown for review, not converted
+automatically. Jockey details embedded in other pump records are not moved.
+
+# Aeration pump specifications
+
+Back up the database and deploy the API first. Startup AutoMigrate adds the
+blower and air-flow capacity columns. Existing values stored in generic pump
+or flow-rate fields are not copied into them; review and enter them for
+existing aeration pumps.
+
+# Submersible pump specifications
+
+Back up the database and deploy the API first. Startup AutoMigrate adds the
+location-point and power-rating unit columns. Previous single flow-rate
+values are not converted into minimum and maximum values; review and enter
+the range and power unit for existing submersible pumps.
+
+# Engine-driven pump specifications
+
+The engine-driven pump form uses the existing `SpecPump` rating, flow range
+and battery fields. It retains and displays legacy single flow-rate and
+free-text battery values for review; they are not automatically converted.
+On save, `power_unit` is synchronized with `power_rating_unit` for older clients.
+
+# Electric pump specifications
+
+The electric pump form uses the existing `SpecPump` rating and flow-range
+fields. Legacy single flow-rate values are retained and shown for review,
+not automatically converted to a range. Existing `motor_rpm` values are
+retained even though the field is no longer displayed. On save, `power_unit`
+is synchronized with `power_rating_unit` for older clients.
+
+# Sprinkler pump specifications
+
+Back up the database and deploy the API first. Startup AutoMigrate adds the
+nullable `type` column; the old `power_unit` and `flow_rate` remain available.
+When editing an existing sprinkler, the form reads its legacy power unit and,
+when possible, its integer flow range. Saving stores the new fields without
+removing the legacy values. Unrecognized ranges are shown for manual review;
+existing records are not automatically backfilled.
+
+# Paddle-wheel specifications
+
+Back up the database and deploy the API first. Startup AutoMigrate adds the
+separate paddle-wheel specification fields without removing the old fields.
+The asset form reads recognized legacy RPM, voltage and phase values and
+saves them to the new fields when the asset is saved. Unrecognized legacy
+values are shown for review and retained alongside the new fields.
 
 # Authentication and administrator audit logs
 

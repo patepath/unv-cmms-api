@@ -1,10 +1,13 @@
 package main
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -165,37 +168,76 @@ type SpecTransformer struct {
 	HVProtectionEquipment string `gorm:"size:100;column:hv_protection_equipment" json:"hv_protection_equipment"`
 }
 
+type GeneratorBatteryUnits int
+
+func (units *GeneratorBatteryUnits) Scan(value any) error {
+	var raw string
+	switch v := value.(type) {
+	case []byte:
+		raw = string(v)
+	case string:
+		raw = v
+	case int64:
+		raw = strconv.FormatInt(v, 10)
+	case float64:
+		raw = strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Errorf("invalid generator battery count type %T", value)
+	}
+	integer, fraction, hasFraction := strings.Cut(raw, ".")
+	if hasFraction && strings.Trim(fraction, "0") != "" {
+		return fmt.Errorf("generator battery count is not an integer: %s", raw)
+	}
+	n, err := strconv.ParseInt(integer, 10, strconv.IntSize)
+	if err != nil {
+		return fmt.Errorf("invalid generator battery count %q: %w", raw, err)
+	}
+	*units = GeneratorBatteryUnits(n)
+	return nil
+}
+
+func (units GeneratorBatteryUnits) Value() (driver.Value, error) {
+	return int64(units), nil
+}
+
 type SpecGenerator struct {
-	ID               uint64   `gorm:"primaryKey;autoIncrement" json:"id"`
-	EngineBrand      string   `gorm:"size:100;column:engine_brand" json:"engine_brand"`
-	EngineModel      string   `gorm:"size:100;column:engine_model" json:"engine_model"`
-	EnginePowerHP    *float64 `gorm:"type:numeric(10,2);column:engine_power_hp" json:"engine_power_hp,omitempty"`
-	EnginePowerKW    *float64 `gorm:"type:numeric(10,2);column:engine_power_kw" json:"engine_power_kw,omitempty"`
+	ID            uint64   `gorm:"primaryKey;autoIncrement" json:"id"`
+	EngineBrand   string   `gorm:"size:100;column:engine_brand" json:"engine_brand"`
+	EngineModel   string   `gorm:"size:100;column:engine_model" json:"engine_model"`
+	EnginePowerHP *float64 `gorm:"type:numeric(10,2);column:engine_power_hp" json:"engine_power_hp,omitempty"`
+	EnginePowerKW *float64 `gorm:"type:numeric(10,2);column:engine_power_kw" json:"engine_power_kw,omitempty"`
+
 	AlternatorBrand  string   `gorm:"size:100;column:alternator_brand" json:"alternator_brand"`
 	AlternatorModel  string   `gorm:"size:100;column:alternator_model" json:"alternator_model"`
 	BaseRatingKVA    *float64 `gorm:"type:numeric(10,2);column:base_rating_kva" json:"base_rating_kva,omitempty"`
 	BaseRatingKW     *float64 `gorm:"type:numeric(10,2);column:base_rating_kw" json:"base_rating_kw,omitempty"`
 	FuelTankCapacity *float64 `gorm:"type:numeric(10,2);column:fuel_tank_capacity" json:"fuel_tank_capacity,omitempty"`
-	FuelTankUnit     string   `gorm:"size:20;default:'Litre';column:fuel_tank_unit" json:"fuel_tank_unit"`
+
+	BatteryUnits    *GeneratorBatteryUnits `gorm:"type:numeric(10,2);column:battery_units" json:"battery_units,omitempty"`
+	BatteryBrand    string                 `gorm:"size:100;column:battery_brand" json:"battery_brand"`
+	BatteryModel    string                 `gorm:"size:100;column:battery_model" json:"battery_model"`
+	BatteryVoltage  *float64               `gorm:"type:numeric(10,2);column:battery_voltage" json:"battery_voltage,omitempty"`
+	BatteryCapacity *float64               `gorm:"type:numeric(10,2);column:battery_capacity" json:"battery_capacity,omitempty"`
 }
 
 type SpecElectricalPanel struct {
 	ID              uint64   `gorm:"primaryKey;autoIncrement" json:"id"`
 	MainType        string   `gorm:"size:100;column:main_type" json:"main_type"`
-	Brand           string   `gorm:"size:100;column:brand" json:"brand"`
 	RateCurrent     *float64 `gorm:"type:numeric(10,2);column:rate_current" json:"rate_current,omitempty"`
 	UnitRateCurrent string   `gorm:"size:20;default:'A';column:unit_rate_current" json:"unit_rate_current"`
-	InIu            string   `gorm:"size:50;column:in_iu" json:"in_iu"`
-	Ue              string   `gorm:"size:50;column:ue" json:"ue"`
-	Icu             string   `gorm:"size:50;column:icu" json:"icu"`
-	Ics             string   `gorm:"size:50;column:ics" json:"ics"`
-	Icw             string   `gorm:"size:50;column:icw" json:"icw"`
-	Uimp            string   `gorm:"size:50;column:uimp" json:"uimp"`
-	Hz              string   `gorm:"size:20;default:'50Hz';column:hz" json:"hz"`
-	CatType         string   `gorm:"size:50;column:cat_type" json:"cat_type"`
-	LSetting        string   `gorm:"size:50;column:l_setting" json:"l_setting"`
-	TimeOfL         string   `gorm:"size:50;column:time_of_l" json:"time_of_l"`
-	Setting         string   `gorm:"size:50;column:s_setting" json:"s_setting"`
+	Brand           string   `gorm:"size:100;column:brand" json:"brand"`
+
+	InIu     string `gorm:"size:50;column:in_iu" json:"in_iu"`
+	Ue       string `gorm:"size:50;column:ue" json:"ue"`
+	Icu      string `gorm:"size:50;column:icu" json:"icu"`
+	Ics      string `gorm:"size:50;column:ics" json:"ics"`
+	Icw      string `gorm:"size:50;column:icw" json:"icw"`
+	Uimp     string `gorm:"size:50;column:uimp" json:"uimp"`
+	Hz       string `gorm:"size:20;default:'50Hz';column:hz" json:"hz"`
+	CatType  string `gorm:"size:50;column:cat_type" json:"cat_type"`
+	LSetting string `gorm:"size:50;column:l_setting" json:"l_setting"`
+	TimeOfL  string `gorm:"size:50;column:time_of_l" json:"time_of_l"`
+	Setting  string `gorm:"size:50;column:s_setting" json:"s_setting"`
 }
 
 type SpecFireAlarm struct {
@@ -209,21 +251,54 @@ type SpecFireAlarm struct {
 }
 
 type SpecPump struct {
-	ID                   uint64   `gorm:"primaryKey;column:id" json:"id"`
-	PumpApplication      string   `gorm:"size:50;column:pump_application" json:"pump_application"`
-	DriveType            string   `gorm:"size:50;column:drive_type" json:"drive_type"`
-	MotorBrand           string   `gorm:"size:100;column:motor_brand" json:"motor_brand"`
-	MotorModel           string   `gorm:"size:100;column:motor_model" json:"motor_model"`
-	PowerRating          *float64 `gorm:"type:numeric(10,2);column:power_rating" json:"power_rating,omitempty"`
-	PowerUnit            string   `gorm:"size:20;column:power_unit" json:"power_unit"`
-	MotorRPM             string   `gorm:"size:50;column:motor_rpm" json:"motor_rpm"`
-	PumpBrand            string   `gorm:"size:100;column:pump_brand" json:"pump_brand"`
-	PumpModel            string   `gorm:"size:100;column:pump_model" json:"pump_model"`
-	FlowRate             string   `gorm:"size:100;column:flow_rate" json:"flow_rate"`
-	FlowRateUnit         string   `gorm:"size:50;column:flow_rate_unit" json:"flow_rate_unit"`
-	PressureTankCapacity string   `gorm:"size:100;column:pressure_tank_capacity" json:"pressure_tank_capacity"`
-	JockeyPumpSpecs      string   `gorm:"size:255;column:jockey_pump_specs" json:"jockey_pump_specs"`
-	BatterySpecs         string   `gorm:"size:100;column:battery_specs" json:"battery_specs"`
+	ID              uint64  `gorm:"primaryKey;column:id" json:"id"`
+	PumpApplication string  `gorm:"size:50;column:pump_application" json:"pump_application"`
+	DriveType       string  `gorm:"size:50;column:drive_type" json:"drive_type"`
+	Type            *string `gorm:"size:100;column:type" json:"type,omitempty"`
+
+	UnitNumber   int      `gorm:"column:unit_number" json:"unit_number"`
+	MotorBrand   string   `gorm:"size:100;column:motor_brand" json:"motor_brand"`
+	MotorModel   string   `gorm:"size:100;column:motor_model" json:"motor_model"`
+	PowerHP      *float64 `gorm:"type:numeric(10,2);column:power_hp" json:"power_hp,omitempty"`
+	PumpBrand    string   `gorm:"size:100;column:pump_brand" json:"pump_brand"`
+	PumpModel    string   `gorm:"size:100;column:pump_model" json:"pump_model"`
+	FlowRateMin  int      `gorm:"column:flow_rate_min" json:"flow_rate_min"`
+	FlowRateMax  int      `gorm:"column:flow_rate_max" json:"flow_rate_max"`
+	FlowRateUnit string   `gorm:"size:50;column:flow_rate_unit" json:"flow_rate_unit"`
+
+	MotorRPM                 string `gorm:"size:50;column:motor_rpm" json:"motor_rpm"`
+	PressureTankCapacity     string `gorm:"size:100;column:pressure_tank_capacity" json:"pressure_tank_capacity"`
+	PressureTankCapacityUnit string `gorm:"size:50;column:pressure_tank_capacity_unit" json:"pressure_tank_capacity_unit"`
+	JockeyPumpSpecs          string `gorm:"size:255;column:jockey_pump_specs" json:"jockey_pump_specs"`
+	BatterySpecs             string `gorm:"size:100;column:battery_specs" json:"battery_specs"`
+
+	JockeyPumpBrand     string   `gorm:"size:100;column:jockey_pump_brand" json:"jockey_pump_brand"`
+	JockeyPumpModel     string   `gorm:"size:100;column:jockey_pump_model" json:"jockey_pump_model"`
+	JockeyPumpPower     *float64 `gorm:"type:numeric(10,2);column:jockey_pump_power" json:"jockey_pump_power,omitempty"`
+	JockeyPumpPowerUnit string   `gorm:"size:20;column:jockey_pump_power_unit" json:"jockey_pump_power_unit"`
+
+	DieselEngineBrand     string   `gorm:"size:100;column:diesel_engine_brand" json:"diesel_engine_brand"`
+	DieselEngineModel     string   `gorm:"size:100;column:diesel_engine_model" json:"diesel_engine_model"`
+	DieselEnginePower     *float64 `gorm:"type:numeric(10,2);column:diesel_engine_power" json:"diesel_engine_power,omitempty"`
+	DieselEnginePowerUnit string   `gorm:"size:20;column:diesel_engine_power_unit" json:"diesel_engine_power_unit"`
+	FirePumpBrand         string   `gorm:"size:100;column:fire_pump_brand" json:"fire_pump_brand"`
+	FirePumpModel         string   `gorm:"size:100;column:fire_pump_model" json:"fire_pump_model"`
+	FlowRate              string   `gorm:"size:100;column:flow_rate" json:"flow_rate"`
+	BatteryUnits          *int     `gorm:"column:battery_units" json:"battery_units,omitempty"`
+	BatteryBrand          string   `gorm:"size:100;column:battery_brand" json:"battery_brand"`
+	BatteryModel          string   `gorm:"size:100;column:battery_model" json:"battery_model"`
+	BatteryVoltage        *float64 `gorm:"type:numeric(10,2);column:battery_voltage" json:"battery_voltage,omitempty"`
+	BatteryCapacity       *float64 `gorm:"type:numeric(10,2);column:battery_capacity" json:"battery_capacity,omitempty"`
+
+	BlowerBrand         string   `gorm:"size:100;column:blower_brand" json:"blower_brand"`
+	BlowerModel         string   `gorm:"size:100;column:blower_model" json:"blower_model"`
+	AirFlowCapacity     *float64 `gorm:"type:numeric(10,2);column:air_flow_capacity" json:"air_flow_capacity,omitempty"`
+	AirFlowCapacityUnit string   `gorm:"size:50;column:air_flow_capacity_unit" json:"air_flow_capacity_unit"`
+
+	LocationPoint   string   `gorm:"size:255;column:location_point" json:"location_point"`
+	PowerRating     *float64 `gorm:"type:numeric(10,2);column:power_rating" json:"power_rating,omitempty"`
+	PowerRatingUnit string   `gorm:"size:20;column:power_rating_unit" json:"power_rating_unit"`
+	PowerUnit       string   `gorm:"size:20;column:power_unit" json:"power_unit"`
 }
 
 type SpecPaddleWheel struct {
@@ -235,6 +310,13 @@ type SpecPaddleWheel struct {
 	PowerUnit       string `gorm:"size:20;column:power_unit" json:"power_unit"`
 	FlowRate        string `gorm:"size:100;column:flow_rate" json:"flow_rate"`
 	RPMEnergySource string `gorm:"size:100;column:rpm_energy_source" json:"rpm_energy_source"`
+
+	UnitNumber      *int    `gorm:"column:unit_number" json:"unit_number,omitempty"`
+	MotorModel      *string `gorm:"size:100;column:motor_model" json:"motor_model,omitempty"`
+	PowerRatingUnit *string `gorm:"size:20;column:power_rating_unit" json:"power_rating_unit,omitempty"`
+	EnergySourceRPM *string `gorm:"size:100;column:energy_source_rpm" json:"energy_source_rpm,omitempty"`
+	Voltage         *string `gorm:"size:50;column:voltage" json:"voltage,omitempty"`
+	Phase           *string `gorm:"size:50;column:phase" json:"phase,omitempty"`
 }
 
 func main() {

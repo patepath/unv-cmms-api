@@ -129,7 +129,11 @@ func (h *AssetHandler) GetAsset(c *gin.Context) {
 		Preload("Category").
 		Preload("Brand.Category").
 		First(&asset, "id = ?", assetID).Error; err != nil {
-		c.JSON(404, gin.H{"error": "Asset not found"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(404, gin.H{"error": "Asset not found"})
+		} else {
+			c.JSON(500, gin.H{"error": "Failed to fetch asset"})
+		}
 		return
 	}
 
@@ -250,7 +254,7 @@ func (h *AssetHandler) DeleteAsset(c *gin.Context) {
 
 func isPumpCategory(category uint) bool {
 	switch category {
-	case 4, 5, 6, 7, 8, 10, 11, 12:
+	case 4, 5, 6, 7, 8, 10, 11, 12, 15:
 		return true
 	}
 	return false

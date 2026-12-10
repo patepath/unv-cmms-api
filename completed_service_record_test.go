@@ -49,6 +49,10 @@ type recordTestDB struct {
 	recordChecklist       driver.Value
 	assetMissing          bool
 	assetError            error
+	assetCategoryID       driver.Value
+	assetSpecTransformer  driver.Value
+	specStatements        []string
+	specDeleteArgs        []driver.NamedValue
 	authUser              *User
 	authSession           *AuthSession
 	authSessionError      error
@@ -151,9 +155,9 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		if c.db.assetError != nil {
 			return nil, c.db.assetError
 		}
-		rows := &recordTestRows{columns: []string{"id", "equipment_code", "location", "latitude", "longitude"}}
+		rows := &recordTestRows{columns: []string{"id", "equipment_code", "location", "latitude", "longitude", "category_id", "spec_transformer_id"}}
 		if !c.db.assetMissing {
-			rows.values = []driver.Value{int64(5), "A1", "original", c.db.assetLatitude, c.db.assetLongitude}
+			rows.values = []driver.Value{int64(5), "A1", "original", c.db.assetLatitude, c.db.assetLongitude, c.db.assetCategoryID, c.db.assetSpecTransformer}
 		}
 		return rows, nil
 	}
@@ -222,6 +226,13 @@ func (c recordTestConn) ExecContext(_ context.Context, query string, args []driv
 	}
 	if strings.HasPrefix(query, "INSERT INTO `assets`") {
 		c.db.assetInsertArgs = append(c.db.assetInsertArgs, args...)
+	}
+	if strings.HasPrefix(query, "INSERT INTO `spec_") || strings.HasPrefix(query, "UPDATE `spec_") {
+		c.db.specStatements = append(c.db.specStatements, query)
+	}
+	if strings.HasPrefix(query, "DELETE FROM `spec_") {
+		c.db.specStatements = append(c.db.specStatements, query)
+		c.db.specDeleteArgs = append(c.db.specDeleteArgs, args...)
 	}
 	return recordTestResult{}, nil
 }

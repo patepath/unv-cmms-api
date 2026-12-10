@@ -168,6 +168,7 @@ type SpecPaddleWheel struct {
 	Model           string `gorm:"size:100;column:model" json:"model"`
 	PowerRating     string `gorm:"size:50;column:power_rating" json:"power_rating"`
 	PowerUnit       string `gorm:"size:20;column:power_unit" json:"power_unit"`
+	FlowRate        string `gorm:"size:100;column:flow_rate" json:"flow_rate"`
 	RPMEnergySource string `gorm:"size:100;column:rpm_energy_source" json:"rpm_energy_source"`
 
 	Equipment *Equipment `gorm:"foreignKey:EquipmentID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

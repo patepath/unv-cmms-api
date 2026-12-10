@@ -134,20 +134,20 @@ type Asset struct {
 	ModelName  string `gorm:"size:100;column:model" json:"model"`
 	UnitNumber string `gorm:"size:50;column:unit_number" json:"unit_number"`
 
-	SpecTransformerID *uint64         `gorm:"NULL" json:"spec_transformer_id"`
-	SpecTransformer   SpecTransformer `gorm:"foreignKey:SpecTransformerID;" json:"spec_transformer"`
+	SpecTransformerID *uint64          `gorm:"NULL" json:"spec_transformer_id"`
+	SpecTransformer   *SpecTransformer `gorm:"foreignKey:SpecTransformerID;" json:"spec_transformer"`
 
-	SpecGeneratorID *uint64       `gorm:"NULL" json:"spec_generator_id"`
-	SpecGenerator   SpecGenerator `gorm:"foreignKey:SpecGeneratorID;" json:"spec_generator"`
+	SpecGeneratorID *uint64        `gorm:"NULL" json:"spec_generator_id"`
+	SpecGenerator   *SpecGenerator `gorm:"foreignKey:SpecGeneratorID;" json:"spec_generator"`
 
-	SpecElectricalPanelID *uint64             `gorm:"NULL" json:"spec_electrical_panel_id"`
-	SpecElectricalPanel   SpecElectricalPanel `gorm:"foreignKey:SpecElectricalPanelID" json:"spec_electrical_panel"`
+	SpecElectricalPanelID *uint64              `gorm:"NULL" json:"spec_electrical_panel_id"`
+	SpecElectricalPanel   *SpecElectricalPanel `gorm:"foreignKey:SpecElectricalPanelID" json:"spec_electrical_panel"`
 
-	SpecFireAlarmID *uint64       `gorm:"NULL" json:"spec_fire_alarm_id"`
-	SpecFireAlarm   SpecFireAlarm `gorm:"foreignKey:SpecFireAlarmID" json:"spec_fire_alarm"`
+	SpecFireAlarmID *uint64        `gorm:"NULL" json:"spec_fire_alarm_id"`
+	SpecFireAlarm   *SpecFireAlarm `gorm:"foreignKey:SpecFireAlarmID" json:"spec_fire_alarm"`
 
-	SpecPumpID *uint64  `gorm:"NULL" json:"spec_pump_id"`
-	SpecPump   SpecPump `gorm:"foreignKey:SpecPumpID;" json:"spec_pump"`
+	SpecPumpID *uint64   `gorm:"NULL" json:"spec_pump_id"`
+	SpecPump   *SpecPump `gorm:"foreignKey:SpecPumpID;" json:"spec_pump"`
 
 	SpecPaddleWheelID *uint64          `gorm:"NULL" json:"spec_paddle_wheel_id"`
 	SpecPaddleWheel   *SpecPaddleWheel `gorm:"foreignKey:SpecPaddleWheelID;" json:"spec_paddle_wheel"`
@@ -209,7 +209,7 @@ type SpecFireAlarm struct {
 }
 
 type SpecPump struct {
-	ID                   uint     `gorm:"primaryKey;column:id" json:"id"`
+	ID                   uint64   `gorm:"primaryKey;column:id" json:"id"`
 	PumpApplication      string   `gorm:"size:50;column:pump_application" json:"pump_application"`
 	DriveType            string   `gorm:"size:50;column:drive_type" json:"drive_type"`
 	MotorBrand           string   `gorm:"size:100;column:motor_brand" json:"motor_brand"`
@@ -233,6 +233,7 @@ type SpecPaddleWheel struct {
 	ModelName       string `gorm:"size:100;column:model" json:"model"`
 	PowerRating     string `gorm:"size:50;column:power_rating" json:"power_rating"`
 	PowerUnit       string `gorm:"size:20;column:power_unit" json:"power_unit"`
+	FlowRate        string `gorm:"size:100;column:flow_rate" json:"flow_rate"`
 	RPMEnergySource string `gorm:"size:100;column:rpm_energy_source" json:"rpm_energy_source"`
 }
 

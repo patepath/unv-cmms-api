@@ -152,7 +152,10 @@ func (h *AssetHandler) CreateAsset(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		if err := tx.Omit("Buildings").Create(&asset).Error; err != nil {
+		if err := saveSpecialSpecs(tx, &asset); err != nil {
+			return err
+		}
+		if err := tx.Omit("Buildings", "SpecTransformer", "SpecGenerator", "SpecElectricalPanel", "SpecFireAlarm", "SpecPump", "SpecPaddleWheel").Create(&asset).Error; err != nil {
 			return err
 		}
 		return tx.Model(&asset).Association("Buildings").Replace(buildings)
@@ -177,6 +180,7 @@ func (h *AssetHandler) UpdateAsset(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "Asset not found"})
 		return
 	}
+	previousSpecIDs := snapshotSpecIDs(&asset)
 
 	if err := c.ShouldBindJSON(&asset); err != nil {
 		c.JSON(400, gin.H{"error": "Invalid request"})
@@ -196,7 +200,14 @@ func (h *AssetHandler) UpdateAsset(c *gin.Context) {
 				return err
 			}
 		}
-		if err := tx.Omit("Buildings").Save(&asset).Error; err != nil {
+		if err := saveSpecialSpecs(tx, &asset); err != nil {
+			return err
+		}
+		if err := tx.Omit("Buildings", "SpecTransformer", "SpecGenerator", "SpecElectricalPanel", "SpecFireAlarm", "SpecPump", "SpecPaddleWheel").Save(&asset).Error; err != nil {
+			return err
+		}
+		// A machine has exactly one category; drop specs left over from the previous category.
+		if err := deleteOrphanedSpecs(tx, previousSpecIDs, &asset); err != nil {
 			return err
 		}
 		if asset.BuildingIDs != nil {
@@ -235,6 +246,244 @@ func (h *AssetHandler) DeleteAsset(c *gin.Context) {
 	}
 
 	c.JSON(200, gin.H{"message": "Asset deleted successfully"})
+}
+
+func isPumpCategory(category uint) bool {
+	switch category {
+	case 4, 5, 6, 7, 8, 10, 11, 12:
+		return true
+	}
+	return false
+}
+
+// saveSpecialSpecs detaches spec links that do not belong to the asset's
+// current category (a machine has exactly one category) and creates or
+// updates the spec record for the current category when the client sent one.
+func saveSpecialSpecs(db *gorm.DB, asset *Asset) error {
+	category := uint(0)
+	if asset.CategoryID != nil {
+		category = *asset.CategoryID
+	}
+
+	if category != 1 {
+		asset.SpecTransformerID = nil
+		asset.SpecTransformer = nil
+	}
+	if category != 2 {
+		asset.SpecElectricalPanelID = nil
+		asset.SpecElectricalPanel = nil
+	}
+	if category != 3 {
+		asset.SpecGeneratorID = nil
+		asset.SpecGenerator = nil
+	}
+	if !isPumpCategory(category) {
+		asset.SpecPumpID = nil
+		asset.SpecPump = nil
+	}
+	if category != 9 {
+		asset.SpecPaddleWheelID = nil
+		asset.SpecPaddleWheel = nil
+	}
+	if category != 13 && category != 14 {
+		asset.SpecFireAlarmID = nil
+		asset.SpecFireAlarm = nil
+	}
+
+	switch {
+	case category == 1:
+		return saveSpecTransformer(db, asset)
+	case category == 2:
+		return saveSpecElectricalPanel(db, asset)
+	case category == 3:
+		return saveSpecGenerator(db, asset)
+	case isPumpCategory(category):
+		return saveSpecPump(db, asset)
+	case category == 9:
+		return saveSpecPaddleWheel(db, asset)
+	case category == 13, category == 14:
+		return saveSpecFireAlarm(db, asset)
+	}
+	return nil
+}
+
+func saveSpecTransformer(db *gorm.DB, asset *Asset) error {
+	if asset.SpecTransformer == nil {
+		return nil // spec not sent; keep the existing link untouched
+	}
+	spec := asset.SpecTransformer
+	if spec.ID == 0 && asset.SpecTransformerID != nil {
+		spec.ID = *asset.SpecTransformerID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecTransformerID = &spec.ID
+	return nil
+}
+
+func saveSpecElectricalPanel(db *gorm.DB, asset *Asset) error {
+	if asset.SpecElectricalPanel == nil {
+		return nil
+	}
+	spec := asset.SpecElectricalPanel
+	if spec.ID == 0 && asset.SpecElectricalPanelID != nil {
+		spec.ID = *asset.SpecElectricalPanelID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecElectricalPanelID = &spec.ID
+	return nil
+}
+
+func saveSpecGenerator(db *gorm.DB, asset *Asset) error {
+	if asset.SpecGenerator == nil {
+		return nil
+	}
+	spec := asset.SpecGenerator
+	if spec.ID == 0 && asset.SpecGeneratorID != nil {
+		spec.ID = *asset.SpecGeneratorID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecGeneratorID = &spec.ID
+	return nil
+}
+
+func saveSpecPump(db *gorm.DB, asset *Asset) error {
+	if asset.SpecPump == nil {
+		return nil
+	}
+	spec := asset.SpecPump
+	if spec.ID == 0 && asset.SpecPumpID != nil {
+		spec.ID = *asset.SpecPumpID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecPumpID = &spec.ID
+	return nil
+}
+
+func saveSpecFireAlarm(db *gorm.DB, asset *Asset) error {
+	if asset.SpecFireAlarm == nil {
+		return nil
+	}
+	spec := asset.SpecFireAlarm
+	if spec.ID == 0 && asset.SpecFireAlarmID != nil {
+		spec.ID = *asset.SpecFireAlarmID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecFireAlarmID = &spec.ID
+	return nil
+}
+
+func saveSpecPaddleWheel(db *gorm.DB, asset *Asset) error {
+	if asset.SpecPaddleWheel == nil {
+		return nil
+	}
+	spec := asset.SpecPaddleWheel
+	if spec.ID == 0 && asset.SpecPaddleWheelID != nil {
+		spec.ID = *asset.SpecPaddleWheelID
+	}
+	var err error
+	if spec.ID > 0 {
+		err = db.Save(spec).Error
+	} else {
+		err = db.Create(spec).Error
+	}
+	if err != nil {
+		return err
+	}
+	asset.SpecPaddleWheelID = &spec.ID
+	return nil
+}
+
+type specIDSnapshot struct {
+	transformer     uint64
+	electricalPanel uint64
+	generator       uint64
+	fireAlarm       uint64
+	pump            uint64
+	paddleWheel     uint64
+}
+
+func snapshotSpecIDs(asset *Asset) specIDSnapshot {
+	value := func(id *uint64) uint64 {
+		if id == nil {
+			return 0
+		}
+		return *id
+	}
+	return specIDSnapshot{
+		transformer:     value(asset.SpecTransformerID),
+		electricalPanel: value(asset.SpecElectricalPanelID),
+		generator:       value(asset.SpecGeneratorID),
+		fireAlarm:       value(asset.SpecFireAlarmID),
+		pump:            value(asset.SpecPumpID),
+		paddleWheel:     value(asset.SpecPaddleWheelID),
+	}
+}
+
+// deleteOrphanedSpecs removes spec records the asset no longer references,
+// e.g. the previous category's spec after the category changed.
+func deleteOrphanedSpecs(db *gorm.DB, previous specIDSnapshot, asset *Asset) error {
+	current := snapshotSpecIDs(asset)
+	orphans := []struct {
+		previousID uint64
+		currentID  uint64
+		model      interface{}
+	}{
+		{previous.transformer, current.transformer, &SpecTransformer{}},
+		{previous.electricalPanel, current.electricalPanel, &SpecElectricalPanel{}},
+		{previous.generator, current.generator, &SpecGenerator{}},
+		{previous.fireAlarm, current.fireAlarm, &SpecFireAlarm{}},
+		{previous.pump, current.pump, &SpecPump{}},
+		{previous.paddleWheel, current.paddleWheel, &SpecPaddleWheel{}},
+	}
+	for _, orphan := range orphans {
+		if orphan.previousID == 0 || orphan.previousID == orphan.currentID {
+			continue
+		}
+		if err := db.Delete(orphan.model, "id = ?", orphan.previousID).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func getBuildings(db *gorm.DB, ids []uint) ([]Building, error) {

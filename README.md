@@ -17,6 +17,21 @@ PM records, including file uploads, downloads and closure. Set
 records in that database and uses a temporary directory for files. Never use
 a live database.
 
+# OM and PM form swap
+
+OM now uses the checklist and recurring schedules; PM uses the start/end time
+form. The API field is `omChecklist` and the database column is `om_checklist`.
+This is a breaking API change: stop old API and web instances, back up the
+database, deploy the API and web together, and restart the API before use.
+Startup adds the new column and runs a one-time transaction that swaps existing
+OM/PM record types and copies `pm_checklist` to `om_checklist`, including
+deleted records. The old column remains as a legacy backup and is not updated.
+Do not run older application versions against the migrated database.
+To test this migration, set `CMMS_MAINTENANCE_MIGRATION_TEST_DSN` to an empty,
+dedicated database named `cmms_maintenance_migration_test` and run
+`go test -run TestMaintenanceMigrationMySQL -v`. The test creates tables and
+commits records; never point it at a live database.
+
 # Building deletion
 
 Deleting a building marks `buildings.deleted_at` instead of removing the row.

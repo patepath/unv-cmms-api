@@ -168,7 +168,7 @@ func (c recordTestConn) QueryContext(_ context.Context, query string, args []dri
 		}, nil
 	}
 	return &recordTestRows{
-		columns: []string{"id", "asset_id", "record_type", "is_completed", "details", "latitude", "longitude", "distance_meters", "pm_checklist"},
+		columns: []string{"id", "asset_id", "record_type", "is_completed", "details", "latitude", "longitude", "distance_meters", "om_checklist"},
 		values: []driver.Value{int64(5), int64(1), c.db.recordType, c.db.completed, "original",
 			c.db.recordLatitude, c.db.recordLongitude, c.db.recordDistance, c.db.recordChecklist},
 	}, nil
@@ -196,7 +196,7 @@ func (c recordTestConn) ExecContext(_ context.Context, query string, args []driv
 		c.db.updateArgs = append(c.db.updateArgs, args...)
 		setPart := strings.SplitN(strings.SplitN(query, " SET ", 2)[1], " WHERE ", 2)[0]
 		for i, assignment := range strings.Split(setPart, ",") {
-			if strings.TrimSpace(assignment) == "`pm_checklist`=?" {
+			if strings.TrimSpace(assignment) == "`om_checklist`=?" {
 				c.db.recordChecklist = args[i].Value
 			}
 		}
@@ -246,12 +246,12 @@ func TestServiceRecordGPS(t *testing.T) {
 		completed  bool
 		wantStatus int
 	}{
-		{"PM coordinates", `{"latitude":13.123456,"longitude":100.654321}`, "PM", false, 200},
-		{"OM zero coordinates", `{"latitude":0,"longitude":0}`, "OM", false, 200},
-		{"missing longitude", `{"latitude":13}`, "OM", false, 400},
-		{"invalid latitude", `{"latitude":91,"longitude":100}`, "PM", false, 400},
-		{"invalid longitude", `{"latitude":13,"longitude":-181}`, "PM", false, 400},
-		{"completed job", `{"latitude":13,"longitude":100}`, "OM", true, 409},
+		{"OM coordinates", `{"latitude":13.123456,"longitude":100.654321}`, "OM", false, 200},
+		{"PM zero coordinates", `{"latitude":0,"longitude":0}`, "PM", false, 200},
+		{"missing longitude", `{"latitude":13}`, "PM", false, 400},
+		{"invalid latitude", `{"latitude":91,"longitude":100}`, "OM", false, 400},
+		{"invalid longitude", `{"latitude":13,"longitude":-181}`, "OM", false, 400},
+		{"completed job", `{"latitude":13,"longitude":100}`, "PM", true, 409},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestServiceRecordGPS(t *testing.T) {
 				t.Fatalf("coordinates missing from response: %s", response.Body.String())
 			}
 			var latitude, longitude float64
-			if tt.recordType == "PM" {
+			if tt.recordType == "OM" {
 				latitude, longitude = 13.123456, 100.654321
 			}
 			foundLat, foundLon := false, false
@@ -302,7 +302,7 @@ func TestServiceRecordGPS(t *testing.T) {
 	}
 }
 
-func TestCompletedPMRejectsChanges(t *testing.T) {
+func TestCompletedOMRejectsChanges(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tests := []struct {
 		name       string
@@ -315,21 +315,21 @@ func TestCompletedPMRejectsChanges(t *testing.T) {
 		wantWrites int
 		wantCommit int
 	}{
-		{"update completed PM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "PM", true, 409, 0, 0},
-		{"reopen completed PM", "PUT", "/serviceRecord/5", `{"isCompleted":false}`, "PM", true, 409, 0, 0},
-		{"delete completed PM", "DELETE", "/serviceRecord/5", "", "PM", true, 409, 0, 0},
-		{"upload one to completed PM", "POST", "/attachment/5", "", "PM", true, 409, 0, 0},
-		{"upload multiple to completed PM", "POST", "/attachment/5/multiple", "", "PM", true, 409, 0, 0},
-		{"delete completed PM attachment", "DELETE", "/attachment/7", "", "PM", true, 409, 0, 0},
-		{"update open PM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "PM", false, 200, 1, 1},
-		{"delete open PM attachment", "DELETE", "/attachment/7", "", "PM", false, 200, 1, 1},
-		{"upload one to open PM", "POST", "/attachment/5", "", "PM", false, 400, 0, 0},
-		{"upload multiple to open PM", "POST", "/attachment/5/multiple", "", "PM", false, 400, 0, 0},
-		{"change record ID", "PUT", "/serviceRecord/5", `{"id":9}`, "PM", false, 400, 0, 0},
 		{"update completed OM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "OM", true, 409, 0, 0},
-		{"upload to completed OM", "POST", "/attachment/5/multiple", "", "OM", true, 409, 0, 0},
+		{"reopen completed OM", "PUT", "/serviceRecord/5", `{"isCompleted":false}`, "OM", true, 409, 0, 0},
+		{"delete completed OM", "DELETE", "/serviceRecord/5", "", "OM", true, 409, 0, 0},
+		{"upload one to completed OM", "POST", "/attachment/5", "", "OM", true, 409, 0, 0},
+		{"upload multiple to completed OM", "POST", "/attachment/5/multiple", "", "OM", true, 409, 0, 0},
 		{"delete completed OM attachment", "DELETE", "/attachment/7", "", "OM", true, 409, 0, 0},
 		{"update open OM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "OM", false, 200, 1, 1},
+		{"delete open OM attachment", "DELETE", "/attachment/7", "", "OM", false, 200, 1, 1},
+		{"upload one to open OM", "POST", "/attachment/5", "", "OM", false, 400, 0, 0},
+		{"upload multiple to open OM", "POST", "/attachment/5/multiple", "", "OM", false, 400, 0, 0},
+		{"change record ID", "PUT", "/serviceRecord/5", `{"id":9}`, "OM", false, 400, 0, 0},
+		{"update completed PM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "PM", true, 409, 0, 0},
+		{"upload to completed PM", "POST", "/attachment/5/multiple", "", "PM", true, 409, 0, 0},
+		{"delete completed PM attachment", "DELETE", "/attachment/7", "", "PM", true, 409, 0, 0},
+		{"update open PM", "PUT", "/serviceRecord/5", `{"workLog":"changed"}`, "PM", false, 200, 1, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

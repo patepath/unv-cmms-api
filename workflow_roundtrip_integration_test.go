@@ -180,7 +180,7 @@ func TestWorkflowRoundTripsMySQL(t *testing.T) {
 		}
 	}
 
-	for _, kind := range []string{"workOrder", "OM", "PM"} {
+	for _, kind := range []string{"workOrder", "PM", "OM"} {
 		t.Run(kind, func(t *testing.T) {
 			for i := 1; i <= 50; i++ {
 				t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
@@ -220,11 +220,11 @@ func TestWorkflowRoundTripsMySQL(t *testing.T) {
 
 					input := map[string]any{"assetId": assetID, "recordType": kind, "serviceDate": "2026-12-10T09:00:00Z", "details": label}
 					checklistCode := ""
-					if kind == "PM" {
+					if kind == "OM" {
 						codes := []string{"05", "06", "07", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18"}
 						checklistCode = "FO-BGM-MAN-" + codes[(i-1)%len(codes)]
-						input["pmChecklist"] = PMChecklist{FormCode: checklistCode, FormName: "Test checklist",
-							Items: []PMChecklistItem{{ID: "1", Title: label, Status: "normal", MeasuredValue: fmt.Sprint(i)}}}
+						input["omChecklist"] = OMChecklist{FormCode: checklistCode, FormName: "Test checklist",
+							Items: []OMChecklistItem{{ID: "1", Title: label, Status: "normal", MeasuredValue: fmt.Sprint(i)}}}
 					}
 					var record ServiceRecord
 					jsonCall(t, http.MethodPost, "/serviceRecord", input, true, http.StatusCreated, &record)
@@ -249,9 +249,9 @@ func TestWorkflowRoundTripsMySQL(t *testing.T) {
 						record.AssetID != uint(assetID) || record.Details != details || record.WorkLog != workLog {
 						t.Fatalf("incorrect completed service record: %+v", record)
 					}
-					if kind == "PM" && (record.PMChecklist == nil || record.PMChecklist.FormCode != checklistCode || len(record.PMChecklist.Items) != 1 ||
-						record.PMChecklist.Items[0].Title != label || record.PMChecklist.Items[0].MeasuredValue != fmt.Sprint(i)) {
-						t.Fatalf("incorrect PM checklist: %+v", record.PMChecklist)
+					if kind == "OM" && (record.OMChecklist == nil || record.OMChecklist.FormCode != checklistCode || len(record.OMChecklist.Items) != 1 ||
+						record.OMChecklist.Items[0].Title != label || record.OMChecklist.Items[0].MeasuredValue != fmt.Sprint(i)) {
+						t.Fatalf("incorrect OM checklist: %+v", record.OMChecklist)
 					}
 					checkAttachment(t, listPath, "/attachment/download/%d", attachmentID, filename, content)
 					jsonCall(t, http.MethodPut, recordPath, map[string]any{"workLog": "not allowed"}, true, http.StatusConflict, nil)

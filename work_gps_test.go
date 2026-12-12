@@ -40,7 +40,7 @@ func TestWorkGPSPersistence(t *testing.T) {
 		{"asset lookup error", `{"latitude":0,"longitude":0}`, nil, nil, errors.New("db error"), false, 500, nil, nil, nil},
 		{"closed job", `{"workLog":"done","latitude":0,"longitude":0}`, float64(0), float64(0), nil, true, 409, nil, nil, nil},
 	}
-	for _, kind := range []string{"OM", "PM", "WorkOrder"} {
+	for _, kind := range []string{"PM", "OM", "WorkOrder"} {
 		for _, tt := range tests {
 			t.Run(kind+"/"+tt.name, func(t *testing.T) {
 				state := &recordTestDB{
@@ -121,7 +121,7 @@ func gpsNumber(value float64) *float64 { return &value }
 
 func TestWorkGPSDistanceClearedWhenAssetChanges(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, kind := range []string{"OM", "PM", "WorkOrder"} {
+	for _, kind := range []string{"PM", "OM", "WorkOrder"} {
 		t.Run(kind, func(t *testing.T) {
 			state := &recordTestDB{
 				recordType: kind, recordLatitude: float64(1), recordLongitude: float64(2), recordDistance: float64(3),

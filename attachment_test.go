@@ -52,7 +52,7 @@ func TestAttachmentUploadsUseYearDirectories(t *testing.T) {
 		{"multiple", "/attachment/5/multiple", "files", []string{"first.txt", "second.txt"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			state := &recordTestDB{recordType: "PM"}
+			state := &recordTestDB{recordType: "OM"}
 			conn := sql.OpenDB(recordTestConnector{state})
 			defer conn.Close()
 			db, err := gorm.Open(mysql.New(mysql.Config{Conn: conn, SkipInitializeWithVersion: true}), &gorm.Config{

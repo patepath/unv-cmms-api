@@ -32,12 +32,12 @@ type Brand struct {
 type ServiceRecord struct {
 	ID             uint           `gorm:"primaryKey" json:"id"`
 	AssetID        uint           `gorm:"not null" json:"assetId"`
-	RecordType     string         `gorm:"size:10;not null;default:'OM';index" json:"recordType"`
+	RecordType     string         `gorm:"size:10;not null;default:'PM';index" json:"recordType"`
 	ServiceDate    time.Time      `json:"serviceDate,omitempty"`
 	EndDate        *time.Time     `json:"endDate,omitempty"`
 	Details        string         `gorm:"type:text" json:"details"`
 	WorkLog        string         `gorm:"type:text" json:"workLog"`
-	PMChecklist    *PMChecklist   `gorm:"serializer:json;type:longtext" json:"pmChecklist"`
+	OMChecklist    *OMChecklist   `gorm:"serializer:json;type:longtext" json:"omChecklist"`
 	Latitude       *float64       `json:"latitude"`
 	Longitude      *float64       `json:"longitude"`
 	DistanceMeters *float64       `json:"distanceMeters"`
@@ -354,6 +354,9 @@ func main() {
 			&SpecPump{},
 			&SpecPaddleWheel{},
 		); err != nil {
+			log.Panic(err)
+		}
+		if err = migrateMaintenanceTypes(db); err != nil {
 			log.Panic(err)
 		}
 		if err = migrateWorkOrderAssets(db); err != nil {

@@ -18,13 +18,13 @@ type ServiceRecordHandler struct {
 	DB *gorm.DB
 }
 
-type PMChecklist struct {
+type OMChecklist struct {
 	FormCode string            `json:"formCode"`
 	FormName string            `json:"formName"`
-	Items    []PMChecklistItem `json:"items"`
+	Items    []OMChecklistItem `json:"items"`
 }
 
-type PMChecklistItem struct {
+type OMChecklistItem struct {
 	ID            string `json:"id"`
 	Group         string `json:"group"`
 	Title         string `json:"title"`
@@ -34,12 +34,12 @@ type PMChecklistItem struct {
 	Remarks       string `json:"remarks"`
 }
 
-func validPMChecklist(record ServiceRecord) bool {
-	checklist := record.PMChecklist
+func validOMChecklist(record ServiceRecord) bool {
+	checklist := record.OMChecklist
 	if checklist == nil {
 		return true
 	}
-	if record.RecordType != "PM" || !strings.HasPrefix(checklist.FormCode, "FO-BGM-MAN-") ||
+	if record.RecordType != "OM" || !strings.HasPrefix(checklist.FormCode, "FO-BGM-MAN-") ||
 		checklist.FormCode == "FO-BGM-MAN-08" || len(checklist.FormCode) != len("FO-BGM-MAN-05") ||
 		utf8.RuneCountInString(checklist.FormName) > 255 || strings.TrimSpace(checklist.FormName) == "" ||
 		len(checklist.Items) == 0 || len(checklist.Items) > 100 {
@@ -156,10 +156,10 @@ func (h *ServiceRecordHandler) CreateServiceRecord(c *gin.Context) {
 		return
 	}
 	if serviceRecord.RecordType == "" {
-		serviceRecord.RecordType = "OM"
+		serviceRecord.RecordType = "PM"
 	}
-	if !validPMChecklist(serviceRecord) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ข้อมูลรายการตรวจ PM ไม่ถูกต้อง"})
+	if !validOMChecklist(serviceRecord) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ข้อมูลรายการตรวจ OM ไม่ถูกต้อง"})
 		return
 	}
 	if serviceRecord.EndDate != nil && !serviceRecord.EndDate.After(serviceRecord.ServiceDate) {
@@ -203,8 +203,8 @@ func (h *ServiceRecordHandler) CreateRepeatedServiceRecords(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "assetId, serviceDate and details are required"})
 		return
 	}
-	if request.RecordType != "PM" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Repeated service records support PM only"})
+	if request.RecordType != "OM" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Repeated service records support OM only"})
 		return
 	}
 	if request.RepeatEndDate.IsZero() || request.ServiceDate.After(request.RepeatEndDate) {
@@ -293,8 +293,8 @@ func (h *ServiceRecordHandler) UpdateServiceRecord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Service record ID cannot be changed"})
 		return
 	}
-	if !validPMChecklist(serviceRecord) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ข้อมูลรายการตรวจ PM ไม่ถูกต้อง"})
+	if !validOMChecklist(serviceRecord) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ข้อมูลรายการตรวจ OM ไม่ถูกต้อง"})
 		return
 	}
 	if gpsInput.Distance != nil {

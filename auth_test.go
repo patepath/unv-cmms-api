@@ -99,7 +99,7 @@ func TestWorkOrderTechnicians(t *testing.T) {
 func TestAdministratorServiceRecordClosure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	token := strings.Repeat("a", 43)
-	for _, recordType := range []string{"OM", "PM"} {
+	for _, recordType := range []string{"PM", "OM"} {
 		for _, test := range []struct {
 			name       string
 			method     string
